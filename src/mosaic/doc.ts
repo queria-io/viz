@@ -57,6 +57,8 @@ export type RenderDocOptions = {
   text?: (markdown: string, el: HTMLElement, values: readonly HTMLElement[]) => void;
   /** Zoom maps with Ctrl and the wheel only, so the page scrolls past them. */
   cooperativeGestures?: boolean;
+  /** The API key that maps.queria.io counts the maps' loads against. Without one, the trial limit per IP address applies. */
+  mapKey?: string;
   /** The functions data of type "compute" and the maps' search boxes call, by name */
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
   /** Called when a plot cannot draw its rows, or the data cannot be made. The blocks show the error in their place. */
@@ -252,6 +254,7 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
     font,
     locale,
     cooperativeGestures: options.cooperativeGestures,
+    mapKey: options.mapKey,
     functions: options.functions,
     onError: options.onError,
     canQuery: replay ? (sql) => replay.has(sql) : undefined,

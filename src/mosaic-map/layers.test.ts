@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaCode, areaRows, boundsOf, colorScale, geometriesBounds, geometryFeatures, geometryParts, layerKind, pointFeatures } from "./layers.js";
+import { areaCode, areaRows, boundsOf, colorScale, geometriesBounds, geometryFeatures, geometryParts, layerKind, mapStyleUrl, pointFeatures } from "./layers.js";
 import { DIVERGING, OTHER, RAMP, SERIES } from "./palette.js";
 
 describe("areaCode", () => {
@@ -159,5 +159,12 @@ describe("lines", () => {
     expect(props.map((p) => p?.width)).toEqual([1, 1, 5, 5]);
     expect(props.map((p) => p?.head ?? false)).toEqual([false, true, false, true]);
     expect(props[0]?.color).toBe("#c4c4cc");
+  });
+});
+
+describe("mapStyleUrl", () => {
+  it("adds the key when there is one", () => {
+    expect(mapStyleUrl("dark")).toBe("https://maps.queria.io/v1/styles/dark.json");
+    expect(mapStyleUrl("light", "a b")).toBe("https://maps.queria.io/v1/styles/light.json?key=a%20b");
   });
 });

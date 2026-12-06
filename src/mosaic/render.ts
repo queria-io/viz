@@ -38,6 +38,8 @@ export type DrawOptions = {
   font: string;
   locale?: string;
   cooperativeGestures?: boolean;
+  /** The API key for maps.queria.io */
+  mapKey?: string;
   /** The functions data of type "compute" and the maps' search boxes name */
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
   /** Called before computed data first change, when the recorded answers stop matching */
@@ -93,7 +95,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   const gated: Connector = { query };
   const coordinator = new Coordinator(gated, { logger: null, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
-  const ctx: MapContext = { params: active, tone: options.tone, locale: options.locale, cooperativeGestures: options.cooperativeGestures, maps: [], pending: new Set(), functions: options.functions };
+  const ctx: MapContext = { params: active, tone: options.tone, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, maps: [], pending: new Set(), functions: options.functions };
   const api = createAPIContext({
     coordinator,
     extensions: {

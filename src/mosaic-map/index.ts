@@ -2,7 +2,7 @@
 // nothing of Queria's catalog. Register it as a vgplot extension:
 // createAPIContext({ coordinator, extensions: { queriaMap: (o) => queriaMap(coordinator, ctx, o) } })
 export { queriaMap, mapOf, circle, withinSql, type MapContext, type MapInteractor, type MapMark, type MapOptions, type SearchFn } from "./map.js";
-export { MAP_STYLES, type AddedMapLayer } from "./layers.js";
+export { MAP_STYLES, mapStyleUrl, type AddedMapLayer } from "./layers.js";
 export type { Tone } from "./tone.js";
 export { PALETTES, type Palette } from "./palette.js";
 export { mapSvg, legendSvg } from "./image.js";

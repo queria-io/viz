@@ -35,7 +35,7 @@ export const Doc = ({ doc, recorded, ...options }: { doc: DocValue; recorded?: R
       finalize?.();
     };
     // The document is compared by its JSON, so an equal object made on each render draws once.
-  }, [conn, key, recorded, options.theme, options.locale, options.record, options.cooperativeGestures]);
+  }, [conn, key, recorded, options.theme, options.locale, options.record, options.cooperativeGestures, options.mapKey]);
   return (
     <div>
       <div ref={ref} />
