@@ -7,6 +7,7 @@ export {
   boundarySource,
   legendElement,
   MAP_STYLES,
+  mapStyleUrl,
   ROWS_LAYER,
   type AddedMapLayer,
   type AddMapLayersOptions,

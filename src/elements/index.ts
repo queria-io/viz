@@ -26,7 +26,7 @@ export class QueriaPoweredBy extends HTMLElement {
  * The sources of the datasets are shown under it.
  */
 export class QueriaDoc extends HTMLElement {
-  static observedAttributes = ["datasets", "doc", "src", "recorded", "api-url", "theme", "cooperative-gestures"];
+  static observedAttributes = ["datasets", "doc", "src", "recorded", "api-url", "theme", "cooperative-gestures", "map-key"];
   #run = 0;
   #pending = false;
   #finalize: (() => void) | null = null;
@@ -81,6 +81,7 @@ export class QueriaDoc extends HTMLElement {
         recorded,
         theme: themeOf(attr("theme")),
         cooperativeGestures: attr("cooperative-gestures") !== null,
+        mapKey: attr("map-key") ?? undefined,
       });
       if (run !== this.#run) return drawn.finalize();
       this.#finalize = drawn.finalize;

@@ -3,7 +3,7 @@
 import { clauseIntervals, clausePoint, clausePoints, isParam, isSelection, MosaicClient, Param, Selection } from "@uwdata/mosaic-core";
 import { type FilterExpr, avg, column, count, first, last, max, median, min, mode, Query, stddev, sum, variance, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, MAP_STYLES, type AddedMapLayer, type AreaLevel, type MapLayer } from "./layers.js";
+import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, mapStyleUrl, type AddedMapLayer, type AreaLevel, type MapLayer } from "./layers.js";
 import type { Tone } from "./tone.js";
 import type { Palette } from "./palette.js";
 import { arrowGeometry } from "./arrow.js";
@@ -81,6 +81,8 @@ export type MapContext = {
   tone: Tone;
   locale?: string;
   cooperativeGestures?: boolean;
+  /** The API key for maps.queria.io */
+  mapKey?: string;
   /** Maps made so far, removed when the document is finalized */
   maps?: MapLibreMap[];
   /** Work still running: maps loading before their layers connect, and layers drawing. settled() waits for it. */
@@ -202,7 +204,7 @@ class MapView {
     const { lng = 137, lat = 37, zoom = this.fitted ? 10 : 4 } = this.options;
     const map = new maplibregl.Map({
       container: this.element,
-      style: MAP_STYLES[this.ctx.tone],
+      style: mapStyleUrl(this.ctx.tone, this.ctx.mapKey),
       center: [lng, lat],
       zoom,
       cooperativeGestures: this.ctx.cooperativeGestures ?? false,

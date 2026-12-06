@@ -1,5 +1,6 @@
 import type { CircleLayerSpecification, ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, MapLayerMouseEvent, PointLike } from "maplibre-gl";
 import { fetchFrom } from "./fetch.js";
+import type { Tone } from "./tone.js";
 
 /** Rows as objects */
 export type Rows = readonly Record<string, unknown>[];
@@ -40,11 +41,14 @@ export type MapLayer = ({ area: AreaLevel; code: string } | { lng: string; lat: 
   domain?: readonly unknown[];
 };
 
-/** Queria's map styles. They keep their URL when the tiles are rebuilt, and hold the boundary sources. */
+/** Queria's map styles (maps.queria.io). They keep their URL when the tiles are rebuilt, and hold the boundary sources. */
 export const MAP_STYLES = {
-  light: "https://assets.queria.io/maps/v1/light.json",
-  dark: "https://assets.queria.io/maps/v1/dark.json",
+  light: "https://maps.queria.io/v1/styles/light.json",
+  dark: "https://maps.queria.io/v1/styles/dark.json",
 } as const;
+
+/** The style of a tone, with the API key that maps.queria.io counts its loads against. Without one, the trial limit per IP address applies. */
+export const mapStyleUrl = (tone: Tone, key?: string): string => (key ? `${MAP_STYLES[tone]}?key=${encodeURIComponent(key)}` : MAP_STYLES[tone]);
 
 /** The style's source for each area level. Another style needs these sources to draw areas. */
 export const boundarySource = (area: AreaLevel): string => `queria-${area}`;
