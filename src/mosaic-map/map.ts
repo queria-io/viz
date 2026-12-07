@@ -62,9 +62,9 @@ export type MapInteractor =
   | { select: "extent"; as: string | Selection; columns?: [string, string] }
   | { select: "click"; lng: string; lat: string; radius?: number | string; as?: string | Selection; columns?: [string, string]; search?: string };
 
-/** A function a search box calls: rows of `label`, `lng` and `lat` for the words typed */
+/** A function a search box calls: rows of `label`, `lng` and `lat` for the words typed, near the map's center (`lng`, `lat`) */
 export type SearchFn = {
-  run: (args: { q: string }, ctx: { query: (sql: string) => Promise<ArrowTable> }) => Promise<readonly Record<string, unknown>[]>;
+  run: (args: { q: string; lng?: number; lat?: number }, ctx: { query: (sql: string) => Promise<ArrowTable> }) => Promise<readonly Record<string, unknown>[]>;
 };
 
 export type MapOptions = {
@@ -627,14 +627,16 @@ const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: 
   view.drawLegend();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let asked = 0;
+  let map: MapLibreMap | undefined;
+  view.ready.then((m) => (map = m)).catch(() => undefined);
   input.addEventListener("input", () => {
     clearTimeout(timer);
     const q = input.value.trim();
     timer = setTimeout(() => {
       const n = ++asked;
       if (!q) return list.replaceChildren();
-      void fn
-        .run({ q }, { query: (sql) => coordinator.query(sql) })
+      const center = map?.getCenter();
+      fn.run({ q, lng: center?.lng, lat: center?.lat }, { query: (sql) => coordinator.query(sql) })
         .then((rows) => {
           if (n !== asked) return;
           const placed = rows.filter((r) => r.lng !== null && r.lat !== null && Number.isFinite(Number(r.lng)) && Number.isFinite(Number(r.lat)));
