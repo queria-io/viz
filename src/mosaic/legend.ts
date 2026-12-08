@@ -153,7 +153,17 @@ const placeLegends = (plot: MosaicPlot): void => {
   watching.set(plot, observer);
 };
 
-/** Draw the legends of each plot under the element over an empty corner of the figure whenever it draws. */
+/**
+ * Take away the ⚠️ Plot draws at the top right of a figure that logged warnings (such as dates on the band axis of
+ * bars). Readers cannot act on it; the warnings stay in the console for whoever writes the spec.
+ */
+const dropWarningMark = (plot: MosaicPlot): void =>
+  plot.element.querySelectorAll(":scope > svg > text").forEach((el) => el.textContent?.startsWith("\u26a0") && el.remove());
+
+/**
+ * Draw the legends of each plot under the element over an empty corner of the figure whenever it draws, without the
+ * mark of Plot's warnings.
+ */
 export const placePlotLegends = (root: Element): void => {
   root.querySelectorAll<HTMLElement & { value?: MosaicPlot }>("div.plot").forEach((el) => {
     const plot = el.value;
@@ -162,6 +172,7 @@ export const placePlotLegends = (root: Element): void => {
     const render = plot.render.bind(plot);
     plot.render = async () => {
       await render();
+      dropWarningMark(plot);
       placeLegends(plot);
     };
   });
