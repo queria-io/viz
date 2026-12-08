@@ -90,8 +90,15 @@ describe("withLook reading", () => {
     const spec = withLook({ plot: [line, { mark: "barY", data: { from: "t" }, x: "k", y: "n" }] });
     const [l, bar] = spec.plot as Record<string, unknown>[];
     expect(l).toMatchObject({ strokeWidth: 2, sort: { channel: "x" }, tip: { pointer: "x" } });
-    expect(bar).toMatchObject({ tip: true });
+    expect(bar).not.toHaveProperty("tip");
     expect(spec.yGrid).toBe(true);
+  });
+
+  it("gives the first mark the tip, and none when a mark sets one", () => {
+    const [bar, dot] = withLook({ plot: [{ mark: "barY", data: { from: "t" }, x: "k", y: "n" }, { mark: "dot", data: { from: "t" }, x: "k", y: "n" }] }).plot as Record<string, unknown>[];
+    expect([bar.tip, dot.tip]).toEqual([true, undefined]);
+    const own = withLook({ plot: [line, { mark: "dot", data: { from: "t" }, x: "d", y: "n", tip: true }] }).plot as Record<string, unknown>[];
+    expect(own[0]).not.toHaveProperty("tip");
   });
 
   it("keeps the spec's own width, order, tip and grid, and draws an x grid for barX", () => {
@@ -99,6 +106,7 @@ describe("withLook reading", () => {
     expect((own.plot as unknown[])[0]).toEqual(expect.objectContaining({ strokeWidth: 1, sort: null, tip: false }));
     expect(own.yGrid).toBeUndefined();
     expect(withLook({ plot: [{ mark: "barX", data: { from: "t" }, x: "n", y: "k" }] }).xGrid).toBe(true);
+    expect(withLook({ plot: [{ mark: "barY", data: { from: "t" }, x: "k", y: "n" }, { mark: "ruleX", x: [1] }] }).yGrid).toBe(true);
     expect(withLook({ plot: [{ mark: "cell", data: { from: "t" }, x: "a", y: "b", fill: "n" }] }).yGrid).toBeUndefined();
   });
 });
@@ -113,6 +121,11 @@ describe("jaTicks", () => {
     expect(jaTicks(d("2026-01-01"), 0, [d("2026-01-01"), d("2027-01-01")])).toBe("2026年");
   });
   it("writes numbers and names as they are", () => {
-    expect([jaTicks(2020, 0, []), jaTicks(25000, 0, []), jaTicks("東京", 0, [])]).toEqual(["2020", "25,000", "東京"]);
+    expect([jaTicks(2020, 0, [2010, 2020]), jaTicks(2000, 0, [0, 2000]), jaTicks("東京", 0, [])]).toEqual(["2020", "2,000", "東京"]);
+  });
+  it("writes times with the date under the first time of a day", () => {
+    const t = (s: string) => new Date(`${s}Z`);
+    const times = [t("2026-12-08T18:00"), t("2026-12-09T00:00"), t("2026-12-09T06:00")];
+    expect(times.map((v, i) => jaTicks(v, i, times))).toEqual(["18:00\n12月8日", "0:00\n12月9日", "6:00"]);
   });
 });
