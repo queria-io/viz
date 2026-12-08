@@ -62,8 +62,50 @@ export const isLink = (v: unknown): v is string => typeof v === "string" && /^ht
 const link = (url: string): HTMLElement =>
   Object.assign(document.createElement("a"), { href: url, textContent: url, title: url, target: "_blank", rel: "noopener noreferrer" });
 
-/** The options of Mosaic's table input, as a spec writes them */
-export type TableOptions = NonNullable<ConstructorParameters<typeof Table>[0]>;
+/**
+ * The options of Mosaic's table input, as a spec writes them, and Queria's `pageSize`: the rows of a page, shown with
+ * buttons to the previous and next pages in place of loading more rows on scroll. "auto" fits the rows to `height`.
+ */
+export type TableOptions = NonNullable<ConstructorParameters<typeof Table>[0]> & { pageSize?: number | "auto" };
+
+// The height of a row and of the header (14px text at 1.5 lines, 6px padding above and below, 1px border) and of the
+// pager, in pixels, to fit the rows of a page to a height
+const ROW_HEIGHT = 34;
+const PAGER_HEIGHT = 36;
+
+/** The rows of a page: none without pageSize, and for "auto" the rows that fit the height below the header and pager */
+export const pageSizeOf = (options: Pick<TableOptions, "pageSize" | "height">): number | undefined => {
+  const { pageSize, height } = options;
+  if (typeof pageSize === "number") return pageSize >= 1 ? Math.floor(pageSize) : undefined;
+  if (pageSize !== "auto" || typeof height !== "number") return undefined;
+  return Math.max(1, Math.floor((height - PAGER_HEIGHT - ROW_HEIGHT) / ROW_HEIGHT));
+};
+
+/** The pager of a paged table: the rows shown, and buttons to the previous and next pages */
+type Pager = { element: HTMLElement; show(first: number, last: number, hasPrev: boolean, hasNext: boolean): void };
+
+const pagerOf = (turn: (by: number) => void): Pager => {
+  const element = Object.assign(document.createElement("div"), { className: "queria-table-pager" });
+  const label = document.createElement("span");
+  const button = (text: string, by: number) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+    b.addEventListener("click", () => turn(by));
+    return b;
+  };
+  const prev = button("‹", -1);
+  const next = button("›", 1);
+  prev.setAttribute("aria-label", "Previous page");
+  next.setAttribute("aria-label", "Next page");
+  element.append(label, prev, next);
+  return {
+    element,
+    show: (first, last, hasPrev, hasNext) => {
+      label.textContent = last < first ? "0" : `${first}–${last}`;
+      prev.disabled = !hasPrev;
+      next.disabled = !hasNext;
+    },
+  };
+};
 
 type Format = (v: unknown) => string | HTMLElement;
 
@@ -115,9 +157,27 @@ class QueriaTableInput extends Table {
     options: TableOptions,
     private readonly own: TableOptions["format"],
     private readonly locale: string | undefined,
+    private readonly pageSize?: number,
   ) {
     super({ ...options, format: formatOf(own, locale) });
     this.first = this.limit;
+  }
+
+  // The page shown, from 0, and the pager, when the table has pages
+  private page = 0;
+  pager: Pager | undefined;
+  // Set while a button turns the page. Any other query (a selection, a param or a sort) shows the first page.
+  private turning = false;
+
+  turn(by: number): void {
+    if (!this.pageSize || this.isPending) return;
+    this.page = Math.max(0, this.page + by);
+    this.turning = true;
+    try {
+      this.requestQuery(this.query(this.filterBy?.predicate(this)));
+    } finally {
+      this.turning = false;
+    }
   }
 
   // The rows of the first query. Later queries fetch at least NEXT_BATCH rows, so a table that starts from a few rows
@@ -144,6 +204,16 @@ class QueriaTableInput extends Table {
   private paging = false;
 
   override query(filter?: Parameters<Table["query"]>[0]): ReturnType<Table["query"]> {
+    if (this.pageSize) {
+      // One row past the page tells whether there is a next page
+      if (!this.turning) this.page = 0;
+      this.offset = this.page * this.pageSize;
+      this.limit = this.pageSize + 1;
+      this.isPending = false;
+      const query = super.query(filter);
+      this.offset = 0;
+      return query;
+    }
     if (!this.paging) {
       this.offset = 0;
       this.limit = this.first;
@@ -197,6 +267,16 @@ class QueriaTableInput extends Table {
   // small rowBatch). The next rows are then fetched when the reader wheels or swipes over the table.
   override update(): this {
     super.update();
+    if (this.pageSize) {
+      // The row past the page is not shown. No rows load on scroll.
+      const shown = [...this.body.children];
+      const hasNext = shown.length > this.pageSize;
+      shown.slice(this.pageSize).forEach((tr) => tr.remove());
+      this.loaded = true;
+      const first = this.page * this.pageSize;
+      this.pager?.show(first + 1, first + Math.min(shown.length, this.pageSize), this.page > 0, hasNext);
+      return this;
+    }
     // Mosaic numbers the rows of a batch from the batch size times its place; number them from the rows before it
     const n = this.data.length - 1;
     const count = (this.data[n] as { numRows: number }).numRows;
@@ -261,7 +341,11 @@ const STYLE = `
 .queria-table th>span{color:${muted}}
 .queria-table tbody tr:nth-child(even){background:var(--queria-table-stripe,color-mix(in srgb,currentColor 4%,transparent))}
 .queria-table td:empty::after{content:var(--queria-table-null,"");color:${muted}}
-.queria-table a{color:var(--queria-table-link,LinkText)}`;
+.queria-table a{color:var(--queria-table-link,LinkText)}
+.queria-table-pager{display:flex;align-items:center;justify-content:flex-end;gap:4px;height:${PAGER_HEIGHT}px;box-sizing:border-box;font:var(--queria-table-font,14px/1.5 system-ui,sans-serif);color:${muted}}
+.queria-table-pager span{margin-right:8px;font-variant-numeric:tabular-nums}
+.queria-table-pager button{font:inherit;color:inherit;background:none;border:1px solid var(--queria-table-border,color-mix(in srgb,currentColor 15%,transparent));border-radius:4px;width:28px;height:28px;cursor:pointer}
+.queria-table-pager button:disabled{opacity:.4;cursor:default}`;
 
 // A locale Intl takes, or undefined for the browser's: a lang such as "ja_JP" is not a language tag, and Intl throws on it.
 const validLocale = (locale: string | undefined): string | undefined => {
@@ -285,8 +369,19 @@ export const queriaTable = (coordinator: { connect(c: MosaicClient): unknown }, 
   const locale = validLocale(lang);
   const element = Object.assign(document.createElement("div"), { className: "queria-table" });
   element.append(Object.assign(document.createElement("style"), { textContent: STYLE }));
-  coordinator.connect(new QueriaTableInput({ ...options, element }, options.format, locale));
-  return element;
+  const pageSize = pageSizeOf(options);
+  if (!pageSize) {
+    coordinator.connect(new QueriaTableInput({ ...options, element }, options.format, locale));
+    return element;
+  }
+  // The pager goes below the rows, outside their scroll, within the height
+  const height = typeof options.height === "number" ? Math.max(ROW_HEIGHT * 2, options.height - PAGER_HEIGHT) : undefined;
+  const table = new QueriaTableInput({ ...options, element, rowBatch: pageSize, ...(height !== undefined && { height }) }, options.format, locale, pageSize);
+  table.pager = pagerOf((by) => table.turn(by));
+  const paged = Object.assign(document.createElement("div"), { className: "queria-table-paged" });
+  paged.append(element, table.pager.element);
+  coordinator.connect(table);
+  return paged;
 };
 
 // The Arrow type a value of a DuckDB type is sent as. Mosaic reads every number as a JavaScript number and every date

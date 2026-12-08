@@ -119,12 +119,16 @@ const frame = (block: DocBlock, text: RenderDocOptions["text"]) => {
   return { box, body, values };
 };
 
-/** A spec sized to its slot: a plot or a map without a size takes the slot's width and, on the grid, its height. */
+/**
+ * A spec sized to its slot: a plot or a map without a size takes the slot's width and, on the grid, its height. A table
+ * on the grid shows the rows that fit as a page, with buttons to the other pages, instead of a scroll inside the page's.
+ */
 const sized = (spec: Spec, width: number, height: number | null): Spec => {
   if (Array.isArray(spec.plot) || Array.isArray(spec.map) || spec.input === "table")
     return {
       ...(width > 0 && Array.isArray(spec.plot) && { width }),
       ...(height !== null && { height }),
+      ...(height !== null && spec.input === "table" && { pageSize: "auto" }),
       ...spec,
     };
   return spec;

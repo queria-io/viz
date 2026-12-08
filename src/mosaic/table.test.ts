@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { Table } from "@uwdata/mosaic-inputs";
 import type { MosaicClient } from "@uwdata/mosaic-core";
-import { cellText, isCodeColumn, isLink, queriaTable } from "./table.js";
+import { cellText, isCodeColumn, isLink, pageSizeOf, queriaTable } from "./table.js";
 
 describe("cellText", () => {
   it("groups digits, writes objects as JSON and NULL as empty", () => {
@@ -279,4 +279,46 @@ it("shows GEOMETRY values as WKT", async () => {
   (el.querySelector("th") as HTMLElement).click();
   for (let i = 0; i < 50 && el.querySelector("tbody td")?.textContent === "POINT (1 2)"; i++) await new Promise((r) => setTimeout(r, 10));
   expect(el.querySelector("tbody td")?.textContent).toBe("POINT (139.7 35.6)");
+});
+
+it("fits the rows of a page to the height, or takes the page size given", () => {
+  expect(pageSizeOf({ pageSize: "auto", height: 384 })).toBe(9);
+  expect(pageSizeOf({ pageSize: "auto" })).toBeUndefined();
+  expect(pageSizeOf({ pageSize: 5, height: 384 })).toBe(5);
+  expect(pageSizeOf({ height: 384 })).toBeUndefined();
+});
+
+it("shows a page at a time, turns pages with the buttons and goes back to the first page on a sort", async () => {
+  const { Coordinator } = await import("@uwdata/mosaic-core");
+  const { tableFromArrays, tableToIPC } = await import("@uwdata/flechette");
+  const asked: string[] = [];
+  const total = 7;
+  const connector = {
+    query: async ({ sql, type }: { sql: string; type: string }) => {
+      asked.push(sql);
+      if (type === "exec") return undefined;
+      if (/DESCRIBE/i.test(sql)) return tableToIPC(tableFromArrays({ column_name: ["id"], column_type: ["DOUBLE"], null: ["YES"] }), { format: "stream" });
+      const [, limit, offset] = /LIMIT (\d+) OFFSET (\d+)/.exec(sql) ?? ["", "0", "0"];
+      const n = Math.max(0, Math.min(Number(limit), total - Number(offset)));
+      return tableToIPC(tableFromArrays({ id: Float64Array.from({ length: n }, (_, i) => Number(offset) + i) }), { format: "stream" });
+    },
+  };
+  const el = queriaTable(new Coordinator(connector as never, { logger: null }), { from: "t", columns: ["id"], pageSize: 3 });
+  const rows = () => [...el.querySelectorAll("tbody td")].map((td) => (td as HTMLElement).innerText);
+  const settle = async (want: string[]) => {
+    for (let i = 0; i < 50 && rows().join() !== want.join(); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(rows()).toEqual(want);
+  };
+  const [prev, next] = [...el.querySelectorAll("button")] as HTMLButtonElement[];
+  const label = () => el.querySelector(".queria-table-pager span")?.textContent;
+  await settle(["0", "1", "2"]);
+  expect([label(), prev.disabled, next.disabled]).toEqual(["1–3", true, false]);
+  next.click();
+  await settle(["3", "4", "5"]);
+  next.click();
+  await settle(["6"]);
+  expect([label(), prev.disabled, next.disabled]).toEqual(["7–7", false, true]);
+  (el.querySelector("th") as HTMLElement).click();
+  await settle(["0", "1", "2"]);
+  expect(asked.at(-1)).toMatch(/ORDER BY.*LIMIT 4 OFFSET 0/s);
 });
