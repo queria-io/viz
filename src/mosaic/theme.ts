@@ -114,10 +114,10 @@ const numberColors = (spec: Spec): Spec => {
 
 /**
  * Room under the x axis for its label. Plot puts the label at the bottom edge of the figure, 30px below the axis by
- * default, where two lines of 13px tick labels (6 over 12月) and the label touch.
+ * default, where two lines of 14px tick labels (6 over 12月) and the label touch.
  */
 const bottomMargin = (spec: Spec): Spec =>
-  "marginBottom" in spec || spec.xAxis === "top" || spec.xAxis === null || spec.xLabel === null ? {} : { marginBottom: 46 };
+  "marginBottom" in spec || spec.xAxis === "top" || spec.xAxis === null || spec.xLabel === null ? {} : { marginBottom: 48 };
 
 /**
  * Faint lines at the ticks of the value axis, so a value can be read off it: x for barX, rectX, areaX, lineX and dotX, y
@@ -187,7 +187,7 @@ const colorLabel = (spec: Spec): Spec => {
 export const withLook = (spec: Spec, options: LookOptions = {}): Spec => {
   const { tone = "light", font = "system-ui, sans-serif", locale } = options;
   if (Array.isArray(spec.plot)) {
-    const style = { fontFamily: font, fontSize: "13px", color: TONES[tone].muted, background: "transparent" };
+    const style = { fontFamily: font, fontSize: "14px", color: TONES[tone].muted, background: "transparent" };
     return { ...numberColors(spec), ...colorLabel(spec), ...bottomMargin(spec), ...gridOf(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec.plot, options)) };
   }
   if (Array.isArray(spec.map)) {
