@@ -45,6 +45,8 @@ const STROKED = new Set([
   "line", "lineX", "lineY", "ruleX", "ruleY", "tickX", "tickY", "link", "arrow", "vector", "vectorX", "vectorY", "spike",
   "regressionY", "contour", "delaunayLink", "delaunayMesh", "hull", "voronoiMesh", "densityX", "densityY",
 ]);
+/** Marks that draw a line through the rows, drawn 2px wide unless the spec sets strokeWidth. */
+const LINES = new Set(["line", "lineX", "lineY", "regressionY"]);
 /** Marks the look leaves as Plot draws them. */
 const KEEP = /^(axis|grid|frame|graticule|sphere|image|geo$)/;
 
@@ -70,10 +72,10 @@ const numberColors = (spec: Spec): Spec => {
 
 /**
  * Room under the x axis for its label. Plot puts the label at the bottom edge of the figure, 30px below the axis by
- * default, where the 11px Japanese of the tick labels and the label touch.
+ * default, where the 12px Japanese of the tick labels and the label touch.
  */
 const bottomMargin = (spec: Spec): Spec =>
-  "marginBottom" in spec || spec.xAxis === "top" || spec.xAxis === null || spec.xLabel === null ? {} : { marginBottom: 36 };
+  "marginBottom" in spec || spec.xAxis === "top" || spec.xAxis === null || spec.xLabel === null ? {} : { marginBottom: 40 };
 
 /** A plot's marks and interactors in Queria's look. */
 const lookOfPlot = (entries: unknown[], { tone = "light", locale }: LookOptions): unknown[] => {
@@ -87,7 +89,8 @@ const lookOfPlot = (entries: unknown[], { tone = "light", locale }: LookOptions)
   return entries.map((e, i) => {
     if (!isObject(e)) return e;
     if (typeof e.mark === "string") {
-      const mark = withFormats(e, locale);
+      // Plot's 1.5px lines read thin at a dashboard's size
+      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: 2 } : {}), ...withFormats(e, locale) };
       if (KEEP.test(e.mark) || "fill" in e || "stroke" in e) return mark;
       if (e.mark === "text") return { ...mark, fill: fg };
       const color = highlighted.has(i) ? accent : base;
@@ -130,7 +133,7 @@ const colorLabel = (spec: Spec): Spec => {
 export const withLook = (spec: Spec, options: LookOptions = {}): Spec => {
   const { tone = "light", font = "system-ui, sans-serif", locale } = options;
   if (Array.isArray(spec.plot)) {
-    const style = { fontFamily: font, fontSize: "11px", color: TONES[tone].muted, background: "transparent" };
+    const style = { fontFamily: font, fontSize: "12px", color: TONES[tone].muted, background: "transparent" };
     return { ...numberColors(spec), ...colorLabel(spec), ...bottomMargin(spec), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec.plot, options)) };
   }
   if (Array.isArray(spec.map)) {
