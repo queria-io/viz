@@ -66,3 +66,19 @@ describe("withLook colors", () => {
     expect(interpolate({ colorScheme: "viridis" })).toBeUndefined();
   });
 });
+
+describe("withLook legend", () => {
+  const plotOf = (spec: Record<string, unknown>) => withLook(spec).plot as Record<string, unknown>[];
+
+  it("adds a color legend and names the colors by the column when a mark colors by one", () => {
+    const spec = withLook({ plot: [{ mark: "barY", data: { from: "t" }, x: "week", y: "n", fill: "medium" }] });
+    expect(spec.plot).toContainEqual({ legend: "color" });
+    expect(spec.colorLabel).toBe("medium");
+  });
+
+  it("adds none for a color written as a value, or when the plot has a legend", () => {
+    expect(plotOf({ plot: [{ mark: "lineY", data: { from: "t" }, x: "d", y: "n", stroke: "#7846be" }] })).not.toContainEqual({ legend: "color" });
+    const own = plotOf({ plot: [{ mark: "dot", data: { from: "t" }, x: "a", y: "b", fill: "kind" }, { legend: "color", as: "$pick" }] });
+    expect(own.filter((e) => "legend" in e)).toHaveLength(1);
+  });
+});
