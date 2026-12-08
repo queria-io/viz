@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatOf, hashOf, usedData, withLook } from "./theme.js";
+import { formatOf, hashOf, usedData, withLook, jaTicks } from "./theme.js";
 
 describe("formatOf", () => {
   it("writes 万 and 億, and numbers under 10,000 in full", () => {
@@ -80,5 +80,52 @@ describe("withLook legend", () => {
     expect(plotOf({ plot: [{ mark: "lineY", data: { from: "t" }, x: "d", y: "n", stroke: "#7846be" }] })).not.toContainEqual({ legend: "color" });
     const own = plotOf({ plot: [{ mark: "dot", data: { from: "t" }, x: "a", y: "b", fill: "kind" }, { legend: "color", as: "$pick" }] });
     expect(own.filter((e) => "legend" in e)).toHaveLength(1);
+  });
+});
+
+describe("withLook reading", () => {
+  const line = { mark: "lineY", data: { from: "t" }, x: "d", y: "n", stroke: "kind" };
+
+  it("draws lines 2px wide in x order with values on hover, over a y grid", () => {
+    const spec = withLook({ plot: [line, { mark: "barY", data: { from: "t" }, x: "k", y: "n" }] });
+    const [l, bar] = spec.plot as Record<string, unknown>[];
+    expect(l).toMatchObject({ strokeWidth: 2, sort: { channel: "x" }, tip: { pointer: "x" } });
+    expect(bar).not.toHaveProperty("tip");
+    expect(spec.yGrid).toBe(true);
+  });
+
+  it("gives the first mark the tip, and none when a mark sets one", () => {
+    const [bar, dot] = withLook({ plot: [{ mark: "barY", data: { from: "t" }, x: "k", y: "n" }, { mark: "dot", data: { from: "t" }, x: "k", y: "n" }] }).plot as Record<string, unknown>[];
+    expect([bar.tip, dot.tip]).toEqual([true, undefined]);
+    const own = withLook({ plot: [line, { mark: "dot", data: { from: "t" }, x: "d", y: "n", tip: true }] }).plot as Record<string, unknown>[];
+    expect(own[0]).not.toHaveProperty("tip");
+  });
+
+  it("keeps the spec's own width, order, tip and grid, and draws an x grid for barX", () => {
+    const own = withLook({ plot: [{ ...line, strokeWidth: 1, sort: null, tip: false }], grid: false });
+    expect((own.plot as unknown[])[0]).toEqual(expect.objectContaining({ strokeWidth: 1, sort: null, tip: false }));
+    expect(own.yGrid).toBeUndefined();
+    expect(withLook({ plot: [{ mark: "barX", data: { from: "t" }, x: "n", y: "k" }] }).xGrid).toBe(true);
+    expect(withLook({ plot: [{ mark: "barY", data: { from: "t" }, x: "k", y: "n" }, { mark: "ruleX", x: [1] }] }).yGrid).toBe(true);
+    expect(withLook({ plot: [{ mark: "cell", data: { from: "t" }, x: "a", y: "b", fill: "n" }] }).yGrid).toBeUndefined();
+  });
+});
+
+describe("jaTicks", () => {
+  const d = (s: string) => new Date(`${s}T00:00:00Z`);
+  it("writes days with 月 under the first tick of a month, months with 年 and years", () => {
+    const days = [d("2026-11-22"), d("2026-11-29"), d("2026-12-06")];
+    expect(days.map((t, i) => jaTicks(t, i, days))).toEqual(["22\n11月", "29", "6\n12月"]);
+    const months = [d("2026-11-01"), d("2026-12-01"), d("2027-01-01")];
+    expect(months.map((t, i) => jaTicks(t, i, months))).toEqual(["11月\n2026年", "12月", "1月\n2027年"]);
+    expect(jaTicks(d("2026-01-01"), 0, [d("2026-01-01"), d("2027-01-01")])).toBe("2026年");
+  });
+  it("writes numbers and names as they are", () => {
+    expect([jaTicks(2020, 0, [2010, 2020]), jaTicks(2000, 0, [0, 2000]), jaTicks("東京", 0, [])]).toEqual(["2020", "2,000", "東京"]);
+  });
+  it("writes times with the date under the first time of a day", () => {
+    const t = (s: string) => new Date(`${s}Z`);
+    const times = [t("2026-12-08T18:00"), t("2026-12-09T00:00"), t("2026-12-09T06:00")];
+    expect(times.map((v, i) => jaTicks(v, i, times))).toEqual(["18:00\n12月8日", "0:00\n12月9日", "6:00"]);
   });
 });

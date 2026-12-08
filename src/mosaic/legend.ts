@@ -131,7 +131,12 @@ const placeLegends = (plot: MosaicPlot): void => {
   const legends = (plot.legends ?? []).map(({ legend }) => legend.element).filter((el) => el.parentElement === plot.element);
   if (!svg?.isConnected || !view || legends.length === 0) return;
   const box = document.createElement("div");
-  legends.forEach((el) => (el.style.pointerEvents = "auto"));
+  // Plot writes legends at 10px: write them as large as the axes.
+  const fontSize = view.getComputedStyle(svg).fontSize;
+  legends.forEach((el) => {
+    el.style.pointerEvents = "auto";
+    el.querySelectorAll<HTMLElement>("[class*='-swatches']").forEach((s) => (s.style.fontSize = fontSize));
+  });
   box.append(...legends);
   plot.element.append(box);
   layout(plot, svg, view, box);

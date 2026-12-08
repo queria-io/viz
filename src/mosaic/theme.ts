@@ -45,8 +45,52 @@ const STROKED = new Set([
   "line", "lineX", "lineY", "ruleX", "ruleY", "tickX", "tickY", "link", "arrow", "vector", "vectorX", "vectorY", "spike",
   "regressionY", "contour", "delaunayLink", "delaunayMesh", "hull", "voronoiMesh", "densityX", "densityY",
 ]);
+/** Marks that draw a line through the rows, drawn 2px wide unless the spec sets strokeWidth. */
+const LINES = new Set(["line", "lineX", "lineY", "regressionY"]);
+/** Whether a mark can show its values on hover: not text, rules, ticks, axes and the like. */
+const canTip = (e: unknown): e is Spec =>
+  isObject(e) && typeof e.mark === "string" && e.mark !== "text" && !/^(rule|tick|axis|grid|frame|graticule|sphere|image|geo$)/.test(e.mark);
+/**
+ * The tip of the first mark that can show one, when no mark of the plot sets tip: one tip a plot, so a line and the
+ * dots on it do not show two. Lines and areas by the nearest x, the rest by the pointer.
+ */
+const tipAt = (entries: unknown[]): ((i: number, e: Spec) => Spec) => {
+  const at = entries.some((e) => isObject(e) && "tip" in e) ? -1 : entries.findIndex(canTip);
+  return (i, e) => (i !== at ? {} : { tip: LINES.has(String(e.mark)) || e.mark === "areaY" ? { pointer: "x" } : true });
+};
+/** Lines join their rows along x (y for lineX), whatever order the query returns them in, unless the spec sets sort. */
+const sortOf = (e: Spec): Spec =>
+  !LINES.has(String(e.mark)) || "sort" in e ? {} : { sort: { channel: e.mark === "lineX" ? "y" : "x" } };
 /** Marks the look leaves as Plot draws them. */
 const KEEP = /^(axis|grid|frame|graticule|sphere|image|geo$)/;
+
+/**
+ * Ticks of an x axis in Japanese: dates as Plot writes them in English, with 月 and 年 (1 / 12月 under the first day
+ * of a month, 12月 / 2026年 under the first month of a year, 9:00 / 12月8日 under the first time of a day), and numbers
+ * as Plot writes them.
+ */
+export const jaTicks = (v: unknown, i: number, ticks: unknown[]): string => {
+  if (!(v instanceof Date)) {
+    if (typeof v !== "number") return v === null || v === undefined ? "" : String(v);
+    // Years as written, as Plot does
+    const years = ticks.every((t) => typeof t === "number" && Number.isInteger(t) && t >= 1000 && t < 3000);
+    return years ? String(v) : new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 6 }).format(v);
+  }
+  const dates = ticks.filter((t): t is Date => t instanceof Date);
+  const prev = i > 0 ? (ticks[i - 1] as Date | undefined) : undefined;
+  const date = `${v.getUTCMonth() + 1}月${v.getUTCDate()}日`;
+  if (dates.some((d) => d.getUTCHours() !== 0 || d.getUTCMinutes() !== 0)) {
+    const time = `${v.getUTCHours()}:${String(v.getUTCMinutes()).padStart(2, "0")}`;
+    return prev instanceof Date && prev.toISOString().slice(0, 10) === v.toISOString().slice(0, 10) ? time : `${time}\n${date}`;
+  }
+  const year = `${v.getUTCFullYear()}年`;
+  const month = `${v.getUTCMonth() + 1}月`;
+  if (dates.every((d) => d.getUTCMonth() === 0 && d.getUTCDate() === 1)) return year;
+  if (dates.every((d) => d.getUTCDate() === 1))
+    return prev instanceof Date && prev.getUTCFullYear() === v.getUTCFullYear() ? month : `${month}\n${year}`;
+  const day = `${v.getUTCDate()}`;
+  return prev instanceof Date && prev.getUTCMonth() === v.getUTCMonth() ? day : `${day}\n${month}`;
+};
 
 const isObject = (v: unknown): v is Spec => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -70,10 +114,21 @@ const numberColors = (spec: Spec): Spec => {
 
 /**
  * Room under the x axis for its label. Plot puts the label at the bottom edge of the figure, 30px below the axis by
- * default, where the 11px Japanese of the tick labels and the label touch.
+ * default, where two lines of 14px tick labels (6 over 12月) and the label touch.
  */
 const bottomMargin = (spec: Spec): Spec =>
-  "marginBottom" in spec || spec.xAxis === "top" || spec.xAxis === null || spec.xLabel === null ? {} : { marginBottom: 36 };
+  "marginBottom" in spec || spec.xAxis === "top" || spec.xAxis === null || spec.xLabel === null ? {} : { marginBottom: 48 };
+
+/**
+ * Faint lines at the ticks of the value axis, so a value can be read off it: x for barX, rectX, areaX, lineX and dotX, y
+ * otherwise. None when the spec sets a grid or draws cells, rasters or shapes, which cover the plot.
+ */
+const gridOf = (spec: Spec): Spec => {
+  if ("grid" in spec || "yGrid" in spec || "xGrid" in spec || !Array.isArray(spec.plot)) return {};
+  const marks = spec.plot.flatMap((e) => (isObject(e) && typeof e.mark === "string" ? [e.mark] : []));
+  if (marks.some((m) => /^(cell|raster|heatmap|contour|density$|geo|hexagon)/.test(m))) return {};
+  return marks.some((m) => /^(barX|rectX|areaX|lineX|dotX)$/.test(m)) ? { xGrid: true } : { yGrid: true };
+};
 
 /** A plot's marks and interactors in Queria's look. */
 const lookOfPlot = (entries: unknown[], { tone = "light", locale }: LookOptions): unknown[] => {
@@ -83,11 +138,13 @@ const lookOfPlot = (entries: unknown[], { tone = "light", locale }: LookOptions)
     for (let j = i - 1; j >= 0; j--) if (isObject(entries[j]) && typeof (entries[j] as Spec).mark === "string") return j;
     return -1;
   };
+  const tipOf = tipAt(entries);
   const highlighted = new Set(entries.flatMap((e, i) => (isObject(e) && e.select === "highlight" ? [markBefore(i)] : [])));
   return entries.map((e, i) => {
     if (!isObject(e)) return e;
     if (typeof e.mark === "string") {
-      const mark = withFormats(e, locale);
+      // Plot's 1.5px lines read thin at a dashboard's size
+      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: 2 } : {}), ...tipOf(i, e), ...sortOf(e), ...withFormats(e, locale) };
       if (KEEP.test(e.mark) || "fill" in e || "stroke" in e) return mark;
       if (e.mark === "text") return { ...mark, fill: fg };
       const color = highlighted.has(i) ? accent : base;
@@ -130,8 +187,8 @@ const colorLabel = (spec: Spec): Spec => {
 export const withLook = (spec: Spec, options: LookOptions = {}): Spec => {
   const { tone = "light", font = "system-ui, sans-serif", locale } = options;
   if (Array.isArray(spec.plot)) {
-    const style = { fontFamily: font, fontSize: "11px", color: TONES[tone].muted, background: "transparent" };
-    return { ...numberColors(spec), ...colorLabel(spec), ...bottomMargin(spec), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec.plot, options)) };
+    const style = { fontFamily: font, fontSize: "14px", color: TONES[tone].muted, background: "transparent" };
+    return { ...numberColors(spec), ...colorLabel(spec), ...bottomMargin(spec), ...gridOf(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec.plot, options)) };
   }
   if (Array.isArray(spec.map)) {
     const { map, ...attributes } = spec;
