@@ -2,6 +2,7 @@
 // is highlighted, blue for amounts and red to blue around 0 for signs, the page's font, and number formats by name. It changes no value the spec sets itself.
 import { DIVERGING, mix, RAMP } from "../mosaic-map/palette.js";
 import { TONES, type Tone } from "../render/look.js";
+import { isColor } from "./signs.js";
 
 type Spec = Record<string, unknown>;
 
@@ -102,15 +103,35 @@ const lookOfPlot = (entries: unknown[], { tone = "light", locale }: LookOptions)
   });
 };
 
+/** Whether a mark colors by a column, as `"fill": "medium"` does, and not with a color such as `"fill": "#7846be"`. */
+const colorsByColumn = (e: unknown): boolean =>
+  isObject(e) && typeof e.mark === "string" && (["fill", "stroke"] as const).some((k) => typeof e[k] === "string" && !isColor(e[k]));
+
+/** The plot's entries with a color legend when a mark colors by a column and the plot has no legend of its own. */
+const withLegend = (entries: unknown[]): unknown[] =>
+  entries.some((e) => isObject(e) && "legend" in e) || !entries.some(colorsByColumn) ? entries : [...entries, { legend: "color" }];
+
 /**
- * The spec in Queria's look. Plots get gray marks (purple where a highlight follows), the page's font and muted axes;
+ * The name of the colors on hover and in a ramp legend: the column the marks color by, as for x and y. Plot would
+ * write "fill" or "stroke". Left out when marks color by different columns or the spec names it.
+ */
+const colorLabel = (spec: Spec): Spec => {
+  const columns = new Set(
+    (spec.plot as unknown[]).filter(colorsByColumn).flatMap((e) => (["fill", "stroke"] as const).map((k) => (e as Spec)[k]).filter((v) => typeof v === "string" && !isColor(v))),
+  );
+  return "colorLabel" in spec || columns.size !== 1 ? {} : { colorLabel: [...columns][0] };
+};
+
+/**
+ * The spec in Queria's look. Plots get gray marks (purple where a highlight follows), a legend for colors by a column,
+ * the page's font and muted axes;
  * formats named by FORMATS become functions; the map component becomes the input Queria draws it with.
  */
 export const withLook = (spec: Spec, options: LookOptions = {}): Spec => {
   const { tone = "light", font = "system-ui, sans-serif", locale } = options;
   if (Array.isArray(spec.plot)) {
     const style = { fontFamily: font, fontSize: "11px", color: TONES[tone].muted, background: "transparent" };
-    return { ...numberColors(spec), ...bottomMargin(spec), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: lookOfPlot(spec.plot, options) };
+    return { ...numberColors(spec), ...colorLabel(spec), ...bottomMargin(spec), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec.plot, options)) };
   }
   if (Array.isArray(spec.map)) {
     const { map, ...attributes } = spec;

@@ -10,7 +10,7 @@ const isObject = (v: unknown): v is Spec => typeof v === "object" && v !== null 
 const OWN_COLORS = ["colorScale", "colorScheme", "colorRange", "colorInterpolate", "colorDomain", "colorPivot"];
 
 /** A color written as a value (#94a3b8, red, none), which names no column. The query of a missing column would fail. */
-const isColor = (v: string): boolean =>
+export const isColor = (v: string): boolean =>
   /^(#|rgba?\(|hsla?\()/i.test(v) || /^(none|currentcolor|transparent)$/i.test(v) || (typeof CSS !== "undefined" && CSS.supports("color", v));
 
 /** A column a mark colors by, and the data it reads */
