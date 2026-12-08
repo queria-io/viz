@@ -101,6 +101,13 @@ describe("withLook reading", () => {
     expect(own[0]).not.toHaveProperty("tip");
   });
 
+  it("stacks marks that color by a column in the order of its values, unless the spec sets order", () => {
+    const rect = { mark: "rectY", data: { from: "t" }, x1: "w", x2: "w2", y: "n", fill: "kind" };
+    const [stacked, own, plain] = withLook({ plot: [rect, { ...rect, order: "sum" }, { ...rect, fill: "#7846be" }] }).plot as Record<string, unknown>[];
+    expect([stacked.order, own.order, plain.order]).toEqual(["z", "sum", undefined]);
+    expect((withLook({ plot: [line] }).plot as Record<string, unknown>[])[0]).not.toHaveProperty("order");
+  });
+
   it("keeps the spec's own width, order, tip and grid, and draws an x grid for barX", () => {
     const own = withLook({ plot: [{ ...line, strokeWidth: 1, sort: null, tip: false }], grid: false });
     expect((own.plot as unknown[])[0]).toEqual(expect.objectContaining({ strokeWidth: 1, sort: null, tip: false }));

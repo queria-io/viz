@@ -61,6 +61,13 @@ const tipAt = (entries: unknown[]): ((i: number, e: Spec) => Spec) => {
 /** Lines join their rows along x (y for lineX), whatever order the query returns them in, unless the spec sets sort. */
 const sortOf = (e: Spec): Spec =>
   !LINES.has(String(e.mark)) || "sort" in e ? {} : { sort: { channel: e.mark === "lineX" ? "y" : "x" } };
+/** Marks Plot stacks when they set y (x for barX, rectX and areaX) without y1 and y2. */
+const STACKED = new Set(["barX", "barY", "rectX", "rectY", "areaX", "areaY"]);
+/**
+ * Stacked marks that color by a column stack in the order of its values, as the legend lists them, unless the spec
+ * sets order. Plot would stack in the order of the rows, which can change from one bar to the next.
+ */
+const orderOf = (e: Spec): Spec => (!STACKED.has(String(e.mark)) || "order" in e || !colorsByColumn(e) ? {} : { order: "z" });
 /** Marks the look leaves as Plot draws them. */
 const KEEP = /^(axis|grid|frame|graticule|sphere|image|geo$)/;
 
@@ -144,7 +151,7 @@ const lookOfPlot = (entries: unknown[], { tone = "light", locale }: LookOptions)
     if (!isObject(e)) return e;
     if (typeof e.mark === "string") {
       // Plot's 1.5px lines read thin at a dashboard's size
-      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: 2 } : {}), ...tipOf(i, e), ...sortOf(e), ...withFormats(e, locale) };
+      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: 2 } : {}), ...tipOf(i, e), ...sortOf(e), ...orderOf(e), ...withFormats(e, locale) };
       if (KEEP.test(e.mark) || "fill" in e || "stroke" in e) return mark;
       if (e.mark === "text") return { ...mark, fill: fg };
       const color = highlighted.has(i) ? accent : base;
