@@ -255,7 +255,7 @@ class QueriaTableInput extends Table {
 const muted = "var(--queria-table-muted,color-mix(in srgb,currentColor 55%,transparent))";
 const STYLE = `
 .queria-table{font:var(--queria-table-font,14px/1.5 system-ui,sans-serif)}
-.queria-table table{border-collapse:separate;border-spacing:0}
+.queria-table table{width:100%;border-collapse:separate;border-spacing:0}
 .queria-table th,.queria-table td{box-sizing:border-box;padding:6px 12px;border-bottom:1px solid var(--queria-table-border,color-mix(in srgb,currentColor 15%,transparent));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:var(--queria-table-cell-width,24em);vertical-align:top}
 .queria-table th{position:sticky;top:0;z-index:1;font-weight:600;text-align:left;cursor:pointer;background:var(--queria-table-header-background,Canvas)}
 .queria-table th>span{color:${muted}}
