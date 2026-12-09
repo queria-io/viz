@@ -11,9 +11,9 @@ importers:
       '@duckdb/duckdb-wasm':
         specifier: 1.33.1-dev114.0
         version: 1.33.1-dev114.0
-      '@queria-io/fdl-js':
-        specifier: ^0.21.0
-        version: 0.21.0
+      '@queria-io/fdl':
+        specifier: ^0.22.1
+        version: 0.22.1
       '@uwdata/flechette':
         specifier: 2.8.1
         version: 2.8.1
@@ -509,8 +509,8 @@ packages:
   '@probe.gl/stats@4.1.2':
     resolution: {integrity: sha512-Hqc0UIHd0IZ2+JbovzTz7lYG7CY9D8yCB81zyP92Zl9UDSPcw2cLbTySW14keAQeAo1sjGjUw0+KHxr0Y2h/hA==}
 
-  '@queria-io/fdl-js@0.21.0':
-    resolution: {integrity: sha512-ZOVLppjD/smBvHtQ2GMgOI24+3H2ledSIgZt0pbjGYijR0DVpAP3XLBKMBGNO5vcLi5ESReeYww28oCIrit0OQ==}
+  '@queria-io/fdl@0.22.1':
+    resolution: {integrity: sha512-Iyist/hpC52ZYgW5Q9AHJOGYFdfzBQDPvtC8O8DTUnfeKDp69UlX5Mj+WTYIP99415sG4nalBOl+vazMt/5vog==}
     engines: {node: '>=20'}
 
   '@rolldown/pluginutils@1.0.0-beta.27':
@@ -2072,7 +2072,7 @@ snapshots:
 
   '@probe.gl/stats@4.1.2': {}
 
-  '@queria-io/fdl-js@0.21.0':
+  '@queria-io/fdl@0.22.1':
     dependencies:
       fzstd: 0.1.1
       hyparquet: 1.32.0

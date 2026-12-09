@@ -2,8 +2,8 @@ import type { AsyncDuckDB, AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 import { boot, setAuth, withSpatial } from "./boot.js";
 import { datasetsIn, lit } from "./sql.js";
 import { fetchFrom, loadFailureHint } from "./fetch.js";
-import { httpStore } from "@queria-io/fdl-js";
-import { attachSql, planAttach } from "@queria-io/fdl-js/duckdb";
+import { httpStore } from "@queria-io/fdl";
+import { attachSql, planAttach } from "@queria-io/fdl/duckdb";
 
 /** A license of a dataset, as returned by the Queria API. */
 export type License = { id?: string; title?: string; url?: string };
@@ -135,7 +135,7 @@ type Prepared = { a: Awaited<ReturnType<typeof planAttach>>[number]; bytes: Uint
 
 /**
  * Read what attaching a dataset needs, without DuckDB: the plan (the dataset, and before it the datasets its
- * views read, at the versions its tables.json pins; @queria-io/fdl-js/duckdb) and every catalog in it. Each
+ * views read, at the versions its tables.json pins; @queria-io/fdl/duckdb) and every catalog in it. Each
  * catalog is fetched in a single GET: letting DuckDB read it by range costs hundreds of 16 KiB round trips for
  * large catalogs. Data files are still read by range. The token goes only to the dataset's own host.
  * This needs no DuckDB, so it runs while DuckDB starts, for every dataset side by side.
