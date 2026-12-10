@@ -17,7 +17,7 @@ import { connect, renderDoc } from "@queria-io/viz";
 
 await renderDoc(el, {
   layout: "flow",
-  data: { lp: { type: "table", query: "SELECT city_code, use_category, current_price FROM reinfolib.main.mart_land_prices WHERE year = 2026" } },
+  data: { lp: { type: "table", query: "SELECT city_code, use_category, current_price FROM reinfolib.real_estate.land_prices WHERE year = 2026" } },
   params: { cat: { select: "intersect" }, filter: { select: "crossfilter", include: ["$cat"] } },
   blocks: [
     { id: "b1", type: "spec", spec: { plot: [

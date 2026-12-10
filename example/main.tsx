@@ -5,13 +5,13 @@ import type { Doc as DocValue } from "../src/mosaic/doc.js";
 import { Doc, QueriaProvider } from "../src/react/index.js";
 
 const tokyo = `
-SELECT area AS lg_code, any_value(value) AS population FROM e_stat.ssds.a_municipal_population
-WHERE area LIKE '13%' AND area < '13300' AND area <> '13100' AND year = 2020 AND cat01 = 'A1101' AND value IS NOT NULL
-GROUP BY area`;
+SELECT area_code AS lg_code, any_value(value) AS population FROM e_stat.social_demographic_statistics.population_and_households_by_city_annual
+WHERE area_code LIKE '13%' AND area_code < '13300' AND area_code <> '13100' AND year = 2020 AND item_code = 'A1101' AND value IS NOT NULL
+GROUP BY area_code`;
 
 const sql = `
-SELECT year, any_value(value) AS population FROM e_stat.ssds.a_municipal_population
-WHERE area = '13224' AND cat01 = 'A1101' AND value IS NOT NULL
+SELECT year, any_value(value) AS population FROM e_stat.social_demographic_statistics.population_and_households_by_city_annual
+WHERE area_code = '13224' AND item_code = 'A1101' AND value IS NOT NULL
 GROUP BY year ORDER BY year`;
 
 const doc: DocValue = {
