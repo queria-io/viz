@@ -12,9 +12,9 @@ describe("compute", () => {
   });
 
   it("reads the args from Params", () => {
-    const args = { lng: "$lng", lat: "$lat", mode: "walk" };
-    expect(argParams(args)).toEqual(["lng", "lat"]);
-    expect(argValues(args, (p) => ({ lng: 139.7, lat: 35.6 })[p])).toEqual({ lng: 139.7, lat: 35.6, mode: "walk" });
+    const args = { latitude: "$latitude", longitude: "$longitude", mode: "walk" };
+    expect(argParams(args)).toEqual(["latitude", "longitude"]);
+    expect(argValues(args, (p) => ({ latitude: 35.6, longitude: 139.7 })[p])).toEqual({ latitude: 35.6, longitude: 139.7, mode: "walk" });
     expect(declaredValue({ a: 1, b: { value: [1, 2] } }, "b")).toEqual([1, 2]);
   });
 
@@ -29,7 +29,7 @@ describe("compute", () => {
   });
 
   it("draws a closed circle", () => {
-    const ring = circle(139.7, 35.6, 1000);
+    const ring = circle(35.6, 139.7, 1000);
     expect(ring).toHaveLength(65);
     expect(ring[0][0]).toBeCloseTo(ring[64][0], 9);
     expect(ring[16][1] - 35.6).toBeCloseTo(1000 / 111_320, 6);
