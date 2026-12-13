@@ -31,6 +31,6 @@ describe("arrowGeometry", () => {
 
 describe("withinSql", () => {
   it("compares the squared distance in meters", () => {
-    expect(withinSql(["lng", "lat"], 139.7, 35.6, 500)).toMatch(/^power\(\("lng" - 139\.7\) \* [\d.]+, 2\) \+ power\(\("lat" - 35\.6\) \* 111320, 2\) <= 250000$/);
+    expect(withinSql(["lat", "lng"], 35.6, 139.7, 500)).toMatch(/^power\(\("lng" - 139\.7\) \* [\d.]+, 2\) \+ power\(\("lat" - 35\.6\) \* 111320, 2\) <= 250000$/);
   });
 });

@@ -1,4 +1,4 @@
-// Data computed in JavaScript: {"type": "compute", "fn": "isochrone", "args": {"lng": "$lng", ...}}. The function is
+// Data computed in JavaScript: {"type": "compute", "fn": "isochrone", "args": {"latitude": "$latitude", ...}}. The function is
 // called with the values of its args, and its rows become a table that specs read like any other data. When a Param
 // in the args changes, the function runs again, and the data whose SQL reads the table are made again.
 import { isParam, type Param, type Selection } from "@uwdata/mosaic-core";

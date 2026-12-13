@@ -43,7 +43,7 @@ type Overlay = {
 };
 
 /** What a dot layer reads: the columns of the position, the color and the text shown on hover */
-export type DotLayer = MapLayer & { lng: string; lat: string };
+export type DotLayer = MapLayer & { latitude: string; longitude: string };
 
 /**
  * The deck.gl overlay of a map, shared by its dot layers. In interleaved mode deck.gl keeps one Deck per map, so the
@@ -111,7 +111,7 @@ export class DeckPoints {
     const [overlay, { ScatterplotLayer }] = await Promise.all([s.overlay, import("@deck.gl/layers")]);
     this.current = overlay;
     const n = table.numRows;
-    const [lng, lat] = [table.getChild(layer.lng)?.toArray() ?? [], table.getChild(layer.lat)?.toArray() ?? []];
+    const [lng, lat] = [table.getChild(layer.longitude)?.toArray() ?? [], table.getChild(layer.latitude)?.toArray() ?? []];
     const positions = new Float64Array(n * 2);
     for (let i = 0; i < n; i++) [positions[i * 2], positions[i * 2 + 1]] = [Number(lng[i]), Number(lat[i])];
     // Colors are found for each value once, not for each point.

@@ -13,7 +13,7 @@ export type AreaLevel = "prefecture" | "city" | "small_area";
  * or by a column of GeoJSON geometries (as text or objects, such as the output of ST_AsGeoJSON).
  * The values are column names. `color` colors by a column, `label` names a row on hover or tap.
  */
-export type MapLayer = ({ area: AreaLevel; code: string } | { lng: string; lat: string } | { geometry: string }) & {
+export type MapLayer = ({ area: AreaLevel; code: string } | { latitude: string; longitude: string } | { geometry: string }) & {
   color?: string;
   label?: string;
   opacity?: number;
@@ -323,8 +323,8 @@ const hoverLines = (row: Record<string, unknown>, layer: MapLayer, locale: strin
   ].filter((l): l is string => !!l);
 
 /** The row's [lng, lat], or null when either is missing, not a number, or out of range. */
-const positionOf = (row: Record<string, unknown>, layer: { lng: string; lat: string }): [number, number] | null => {
-  const [lng, lat] = [toNumber(row[layer.lng]), toNumber(row[layer.lat])];
+const positionOf = (row: Record<string, unknown>, layer: { latitude: string; longitude: string }): [number, number] | null => {
+  const [lng, lat] = [toNumber(row[layer.longitude]), toNumber(row[layer.latitude])];
   return lng === null || lat === null || Math.abs(lng) > 180 || Math.abs(lat) > 90 ? null : [lng, lat];
 };
 
@@ -389,7 +389,7 @@ const knownCode = (area: AreaLevel, code: string, index: Record<string, Bbox> | 
 
 /** Whether a row can be put on the map: it has a position, a geometry, or an area code the boundary tiles have. */
 const isPlaced = (layer: MapLayer, row: Record<string, unknown>, index: Record<string, Bbox> | null): boolean => {
-  if ("lng" in layer) return positionOf(row, layer) !== null;
+  if ("latitude" in layer) return positionOf(row, layer) !== null;
   if ("geometry" in layer) return rowParts(row, layer.geometry).length > 0;
   const code = areaCode(layer.area, row[layer.code]);
   return code !== null && knownCode(layer.area, code, index);
@@ -397,7 +397,7 @@ const isPlaced = (layer: MapLayer, row: Record<string, unknown>, index: Record<s
 
 /** How the layer's rows are drawn: geometries with any line as lines, only points as points, others as areas. */
 export const layerKind = (layer: MapLayer, rows: Rows): LayerKind => {
-  if ("lng" in layer) return "point";
+  if ("latitude" in layer) return "point";
   if ("area" in layer) return "fill";
   const all = rows.flatMap((r) => rowGeometries(r, layer.geometry));
   return all.some(isLine) ? "line" : all.length > 0 && all.every(isPoint) ? "point" : "fill";
@@ -417,7 +417,7 @@ const layerColors = (layer: MapLayer, rows: Rows, { index = 0, locale, bbox = nu
 };
 
 /** Points as GeoJSON. Rows without a valid position are left out. A feature's `row` is the index of its row. */
-export const pointFeatures = (rows: Rows, layer: MapLayer & { lng: string; lat: string }, context: LayerContext = {}): GeoJSON.FeatureCollection => {
+export const pointFeatures = (rows: Rows, layer: MapLayer & { latitude: string; longitude: string }, context: LayerContext = {}): GeoJSON.FeatureCollection => {
   const { colors } = layerColors(layer, rows, context);
   return {
     type: "FeatureCollection",
@@ -515,7 +515,7 @@ export const geometriesBounds = (geometries: { type: string; coordinates?: unkno
 
 /** The bounds of the points or geometries, or of the areas from the bbox index (small areas use their city). */
 export const boundsOf = (layer: MapLayer, rows: Rows, codes: string[], index: Record<string, Bbox> | null): Bbox | null => {
-  if ("lng" in layer) return union(rows.flatMap((r) => [positionOf(r, layer)].filter((p) => p !== null).map(pointBox)));
+  if ("latitude" in layer) return union(rows.flatMap((r) => [positionOf(r, layer)].filter((p) => p !== null).map(pointBox)));
   if ("geometry" in layer) return geometriesBounds(rows.flatMap((r) => rowGeometries(r, layer.geometry)));
   if (index === null) return null;
   return union(codes.flatMap((c): Bbox[] => {
@@ -657,9 +657,9 @@ export const addMapLayers = async (
           ),
       };
     }
-    const data = "lng" in layer ? pointFeatures(rows, layer, context) : geometryFeatures(rows, layer, context);
+    const data = "latitude" in layer ? pointFeatures(rows, layer, context) : geometryFeatures(rows, layer, context);
     if (rows.length > 0 && data.features.length === 0)
-      return fail("lng" in layer ? `No row has numbers in both "${layer.lng}" and "${layer.lat}"` : `No row has a GeoJSON geometry in the column "${layer.geometry}"`);
+      return fail("latitude" in layer ? `No row has numbers in both "${layer.latitude}" and "${layer.longitude}"` : `No row has a GeoJSON geometry in the column "${layer.geometry}"`);
     const box = boundsOf(layer, rows, [], null);
     if (box) boxes.push(box);
     const point = (pointId: string): CircleLayerSpecification => ({
@@ -678,7 +678,7 @@ export const addMapLayers = async (
       add: () => {
         map.addSource(id, { type: "geojson", data });
         sources.push(id);
-        if ("lng" in layer) {
+        if ("latitude" in layer) {
           addLayer(point(id), pointBelow, byProperty);
           return;
         }

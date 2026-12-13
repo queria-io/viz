@@ -19,9 +19,9 @@ export type MapMark = {
   /** area: the level of the area codes and their column */
   area?: AreaLevel;
   code?: string;
-  /** dot and grid: the longitude and latitude columns */
-  lng?: string;
-  lat?: string;
+  /** dot and grid: the latitude and longitude columns */
+  latitude?: string;
+  longitude?: string;
   /** dot: drawn from this zoom on, with only the points in view queried */
   minZoom?: number;
   /** grid: drawn below this zoom. The grid counts the points in view in squares of Japan's grid square codes. */
@@ -51,27 +51,27 @@ export type MapMark = {
 
 /**
  * An interactor. `toggle` acts on the mark before it: it selects the area or point clicked, and clears it on a second
- * click; with `columns`, it selects the clicked row's values of those columns, which a "geo" mark needs (an "area" mark always selects by its `code`). `click` puts the point clicked into the Params `lng` and `lat`, and shows it as a marker that can be dragged;
- * with `radius` (meters, a number or a Param), a circle around it. With `as` and `columns` (the longitude and latitude
+ * click; with `columns`, it selects the clicked row's values of those columns, which a "geo" mark needs (an "area" mark always selects by its `code`). `click` puts the point clicked into the Params `latitude` and `longitude`, and shows it as a marker that can be dragged;
+ * with `radius` (meters, a number or a Param), a circle around it. With `as` and `columns` (the latitude and longitude
  * columns), the rows inside the circle are selected. With `search` (the name of a function of `functions`), a search
- * box finds places: the function gets {q} and returns rows of `label`, `lng` and `lat`. `extent` selects the rows in
- * view, by `columns` or the longitude and latitude columns of the first mark that has them.
+ * box finds places: the function gets {q} and returns rows of `label`, `latitude` and `longitude`. `extent` selects the rows in
+ * view, by `columns` (the latitude and longitude columns) or the latitude and longitude columns of the first mark that has them.
  */
 export type MapInteractor =
   | { select: "toggle"; as: string | Selection; columns?: string[] }
   | { select: "extent"; as: string | Selection; columns?: [string, string] }
-  | { select: "click"; lng: string; lat: string; radius?: number | string; as?: string | Selection; columns?: [string, string]; search?: string };
+  | { select: "click"; latitude: string; longitude: string; radius?: number | string; as?: string | Selection; columns?: [string, string]; search?: string };
 
-/** A function a search box calls: rows of `label`, `lng` and `lat` for the words typed, near the map's center (`lng`, `lat`) */
+/** A function a search box calls: rows of `label`, `latitude` and `longitude` for the words typed, near the map's center (`latitude`, `longitude`) */
 export type SearchFn = {
-  run: (args: { q: string; lng?: number; lat?: number }, ctx: { query: (sql: string) => Promise<ArrowTable> }) => Promise<readonly Record<string, unknown>[]>;
+  run: (args: { q: string; latitude?: number; longitude?: number }, ctx: { query: (sql: string) => Promise<ArrowTable> }) => Promise<readonly Record<string, unknown>[]>;
 };
 
 export type MapOptions = {
   entries: (MapMark | MapInteractor)[];
   height?: number;
-  lng?: number;
-  lat?: number;
+  latitude?: number;
+  longitude?: number;
   zoom?: number;
 };
 
@@ -194,18 +194,18 @@ class MapView {
     this.element = Object.assign(document.createElement("div"), { className: "queria-map" });
     views.set(this.element, this);
     this.element.style.cssText = `position:relative;width:100%;height:${options.height ? `${options.height}px` : "var(--queria-map-height,400px)"}`;
-    this.fitted = options.lng !== undefined && options.lat !== undefined;
+    this.fitted = options.latitude !== undefined && options.longitude !== undefined;
     this.ready = this.start();
   }
 
   private async start(): Promise<MapLibreMap> {
     const maplibregl = await loadMaplibre();
     linkCss(maplibregl.getVersion());
-    const { lng = 137, lat = 37, zoom = this.fitted ? 10 : 4 } = this.options;
+    const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4 } = this.options;
     const map = new maplibregl.Map({
       container: this.element,
       style: mapStyleUrl(this.ctx.tone, this.ctx.mapKey),
-      center: [lng, lat],
+      center: [longitude, latitude],
       zoom,
       cooperativeGestures: this.ctx.cooperativeGestures ?? false,
     });
@@ -317,9 +317,9 @@ class LayerClient extends MosaicClient {
       }
     }
     if (!this.inView) return;
-    const { lng, lat } = m as MapMark & { lng: string; lat: string };
+    const { latitude, longitude } = m as MapMark & { latitude: string; longitude: string };
     // The camera is fitted to every point first, since what is queried follows it.
-    const q = Query.from(this.from).select({ w: min(lng), s: min(lat), e: max(lng), n: max(lat) });
+    const q = Query.from(this.from).select({ w: min(longitude), s: min(latitude), e: max(longitude), n: max(latitude) });
     const [r] = (await this.coordinator.query(q)).toArray() as { w: number | null; s: number; e: number; n: number }[];
     const map = await this.view.ready;
     if (r && r.w !== null) this.view.fit([r.w, r.s, r.e, r.n], true);
@@ -353,24 +353,24 @@ class LayerClient extends MosaicClient {
       if (!m.geometry) throw new Error('A "geo" mark needs "geometry"');
       return Query.from(this.from).select({ [m.geometry]: column(m.geometry), ...plain }).where(where);
     }
-    if (!m.lng || !m.lat) throw new Error(`A "${m.mark}" mark needs "lng" and "lat"`);
+    if (!m.latitude || !m.longitude) throw new Error(`A "${m.mark}" mark needs "latitude" and "longitude"`);
     const zoom = this.view.zoom();
     const bounds = this.inView ? this.view.bounds() : null;
     // Outside its zooms, a mark queries no rows and draws nothing.
     const shown = m.mark === "grid" ? zoom < (m.maxZoom ?? Infinity) : zoom >= (m.minZoom ?? -Infinity);
     const inView = [
-      ...(bounds ? [verbatim(`${quote(m.lng)} BETWEEN ${bounds[0]} AND ${bounds[2]} AND ${quote(m.lat)} BETWEEN ${bounds[1]} AND ${bounds[3]}`)] : []),
+      ...(bounds ? [verbatim(`${quote(m.longitude)} BETWEEN ${bounds[0]} AND ${bounds[2]} AND ${quote(m.latitude)} BETWEEN ${bounds[1]} AND ${bounds[3]}`)] : []),
       ...(shown ? [] : [verbatim("false")]),
     ];
     if (m.mark === "grid") {
       const [dy, dx] = meshOf(zoom);
       return Query.from(this.from)
-        .select({ iy: verbatim(`floor(${quote(m.lat)} / ${dy})`), ix: verbatim(`floor(${quote(m.lng)} / ${dx})`), count: count(), dy: verbatim(String(dy)), dx: verbatim(String(dx)) })
+        .select({ iy: verbatim(`floor(${quote(m.latitude)} / ${dy})`), ix: verbatim(`floor(${quote(m.longitude)} / ${dx})`), count: count(), dy: verbatim(String(dy)), dx: verbatim(String(dx)) })
         .where([...where, ...inView])
         .groupby("iy", "ix");
     }
     return Query.from(this.from)
-      .select({ [m.lng]: column(m.lng), [m.lat]: column(m.lat), ...plain })
+      .select({ [m.latitude]: column(m.latitude), [m.longitude]: column(m.longitude), ...plain })
       .where([...where, ...inView]);
   }
 
@@ -391,7 +391,7 @@ class LayerClient extends MosaicClient {
     if (m.mark === "area") return { area: m.area as AreaLevel, code: m.code as string, ...common };
     if (m.mark === "geo") return { geometry: m.geometry as string, ...common };
     if (m.mark === "arrow") return { geometry: ARROW, ...common };
-    return { lng: m.lng as string, lat: m.lat as string, ...common };
+    return { latitude: m.latitude as string, longitude: m.longitude as string, ...common };
   }
 
   queryResult(data: unknown): this {
@@ -423,7 +423,7 @@ class LayerClient extends MosaicClient {
       // Set once deck.gl draws the table: until then, a picked index is of the points drawn before.
       this.points = table;
       this.view.drawLegend();
-      if (!this.inView) this.view.fit(boundsOf(table, m.lng as string, m.lat as string));
+      if (!this.inView) this.view.fit(boundsOf(table, m.latitude as string, m.longitude as string));
       return;
     }
     let rows = table.toArray();
@@ -493,7 +493,7 @@ const domainOf = (all: unknown[]): unknown[] => {
 };
 
 /** The bounds of the points, for the first fit */
-const boundsOf = (table: ArrowTable, lngCol: string, latCol: string): [number, number, number, number] | null => {
+const boundsOf = (table: ArrowTable, latCol: string, lngCol: string): [number, number, number, number] | null => {
   const [xs, ys] = [table.getChild(lngCol)?.toArray() ?? [], table.getChild(latCol)?.toArray() ?? []];
   let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
   for (let i = 0; i < xs.length; i++) {
@@ -519,7 +519,7 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
   const m = client.mark;
   // The squares of a grid are counts, not rows: there is no row to select.
   if (m.mark === "grid") throw new Error('A "toggle" cannot follow a "grid" mark');
-  if (m.mark !== "area" && !columns && (!m.lng || !m.lat)) throw new Error(`A "toggle" after a "${m.mark}" mark needs "columns"`);
+  if (m.mark !== "area" && !columns && (!m.latitude || !m.longitude)) throw new Error(`A "toggle" after a "${m.mark}" mark needs "columns"`);
   const map = await client.view.ready;
   const outline = `${client.id}-selected`;
   if (m.mark === "area") {
@@ -581,8 +581,8 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
     }
     // The rendered feature's coordinates are rounded to the tile: the row's own values are what the SQL compares.
     const row = typeof f?.properties.row === "number" ? client.rows[f.properties.row] : undefined;
-    const fields = columns ?? [m.lng as string, m.lat as string];
-    const found = columns ? (row ? columns.map((c) => row[c]) : picked ? client.pickValues(e.point, columns) : null) : (picked ?? (row ? [Number(row[m.lng as string]), Number(row[m.lat as string])] : null));
+    const fields = columns ?? [m.latitude as string, m.longitude as string];
+    const found = columns ? (row ? columns.map((c) => row[c]) : picked ? client.pickValues(e.point, columns) : null) : (picked ? [picked[1], picked[0]] : row ? [Number(row[m.latitude as string]), Number(row[m.longitude as string])] : null);
     // A row without one of the columns selects nothing: an undefined value would select the rows where it is NULL.
     const values = found && found.every((v) => v !== undefined) ? found : null;
     const key = values ? JSON.stringify(values, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x)) : null;
@@ -591,13 +591,13 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
   });
 };
 
-/** A circle of `meters` around a point, as a polygon of 64 sides */
-export const circle = (lng: number, lat: number, meters: number): [number, number][] => {
+/** A circle of `meters` around a point, as a polygon of 64 sides, in GeoJSON's [longitude, latitude] order */
+export const circle = (latitude: number, longitude: number, meters: number): [number, number][] => {
   const dLat = meters / 111_320;
-  const dLng = dLat / Math.cos((lat * Math.PI) / 180);
+  const dLng = dLat / Math.cos((latitude * Math.PI) / 180);
   return Array.from({ length: 65 }, (_, i) => {
     const a = (i / 64) * 2 * Math.PI;
-    return [lng + dLng * Math.cos(a), lat + dLat * Math.sin(a)];
+    return [longitude + dLng * Math.cos(a), latitude + dLat * Math.sin(a)];
   });
 };
 
@@ -605,15 +605,15 @@ export const circle = (lng: number, lat: number, meters: number): [number, numbe
 const METERS_PER_DEGREE = 111_320;
 
 /** The SQL condition of the rows within `meters` of a point: a plane around the point, close enough for a trade area */
-export const withinSql = ([lngCol, latCol]: [string, string], lng: number, lat: number, meters: number): string => {
-  const kx = METERS_PER_DEGREE * Math.cos((lat * Math.PI) / 180);
-  return `power((${quote(lngCol)} - ${lng}) * ${kx}, 2) + power((${quote(latCol)} - ${lat}) * ${METERS_PER_DEGREE}, 2) <= ${meters * meters}`;
+export const withinSql = ([latCol, lngCol]: [string, string], latitude: number, longitude: number, meters: number): string => {
+  const kx = METERS_PER_DEGREE * Math.cos((latitude * Math.PI) / 180);
+  return `power((${quote(lngCol)} - ${longitude}) * ${kx}, 2) + power((${quote(latCol)} - ${latitude}) * ${METERS_PER_DEGREE}, 2) <= ${meters * meters}`;
 };
 
 type Coordinator = { connect(c: MosaicClient): unknown; query(sql: string): Promise<ArrowTable> };
 
 /** A search box over the map: the rows the function returns for the words typed, and the one picked goes to `pick`. */
-const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: (lng: number, lat: number) => void): void => {
+const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: (latitude: number, longitude: number) => void): void => {
   const ja = view.ctx.locale?.startsWith("ja") ?? false;
   const box = Object.assign(document.createElement("div"), { className: "queria-map-search" });
   box.style.cssText = "position:absolute;top:8px;left:8px;z-index:2;width:min(280px,calc(100% - 16px));font:13px sans-serif";
@@ -636,10 +636,10 @@ const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: 
       const n = ++asked;
       if (!q) return list.replaceChildren();
       const center = map?.getCenter();
-      fn.run({ q, lng: center?.lng, lat: center?.lat }, { query: (sql) => coordinator.query(sql) })
+      fn.run({ q, latitude: center?.lat, longitude: center?.lng }, { query: (sql) => coordinator.query(sql) })
         .then((rows) => {
           if (n !== asked) return;
-          const placed = rows.filter((r) => r.lng !== null && r.lat !== null && Number.isFinite(Number(r.lng)) && Number.isFinite(Number(r.lat)));
+          const placed = rows.filter((r) => r.latitude !== null && r.longitude !== null && Number.isFinite(Number(r.latitude)) && Number.isFinite(Number(r.longitude)));
           list.replaceChildren(
             ...placed.slice(0, 10).map((r) => {
               const li = Object.assign(document.createElement("li"), { role: "option", textContent: String(r.label ?? "") });
@@ -647,7 +647,7 @@ const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: 
               li.onclick = () => {
                 list.replaceChildren();
                 input.value = String(r.label ?? "");
-                pick(Number(r.lng), Number(r.lat));
+                pick(Number(r.latitude), Number(r.longitude));
               };
               return li;
             }),
@@ -665,8 +665,8 @@ const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: 
 const click = async (view: MapView, e: Extract<MapInteractor, { select: "click" }>, coordinator: Coordinator): Promise<void> => {
   const { ctx } = view;
   const param = (ref: string | number | undefined) => (typeof ref === "string" ? resolve(ctx, ref, () => Param.value<unknown>(null)) : undefined);
-  const [lng, lat, radius] = [param(e.lng), param(e.lat), param(e.radius)];
-  if (!lng || !lat) return;
+  const [latitude, longitude, radius] = [param(e.latitude), param(e.longitude), param(e.radius)];
+  if (!latitude || !longitude) return;
   const selection = e.columns ? resolve(ctx, e.as, () => Selection.intersect()) : undefined;
   const map = await view.ready;
   const maplibregl = await loadMaplibre();
@@ -678,9 +678,9 @@ const click = async (view: MapView, e: Extract<MapInteractor, { select: "click" 
   const meters = (): number => Number(typeof e.radius === "number" ? e.radius : (radius?.value ?? 0));
   const source = { reset: () => undefined };
   const draw = (): void => {
-    const [x, y] = [lng.value, lat.value];
+    const [x, y] = [latitude.value, longitude.value];
     const at = typeof x === "number" && typeof y === "number";
-    if (at) marker.setLngLat([x, y]).addTo(map);
+    if (at) marker.setLngLat([y, x]).addTo(map);
     else marker.remove();
     const ring = at && meters() > 0 ? circle(x, y, meters()) : null;
     (map.getSource(id) as { setData(d: unknown): void } | undefined)?.setData({
@@ -697,10 +697,10 @@ const click = async (view: MapView, e: Extract<MapInteractor, { select: "click" 
       });
   };
   const set = (x: number, y: number): void => {
-    lng.update(x);
-    lat.update(y);
+    latitude.update(x);
+    longitude.update(y);
   };
-  // The longitude and latitude are set one after the other: draw once both are there, so the selection queries once.
+  // The latitude and longitude are set one after the other: draw once both are there, so the selection queries once.
   let queued = false;
   const redraw = (): void => {
     if (queued) return;
@@ -710,18 +710,18 @@ const click = async (view: MapView, e: Extract<MapInteractor, { select: "click" 
       draw();
     });
   };
-  [lng, lat, radius].forEach((p) => p?.addEventListener("value", redraw));
-  map.on("click", (ev) => set(ev.lngLat.lng, ev.lngLat.lat));
+  [latitude, longitude, radius].forEach((p) => p?.addEventListener("value", redraw));
+  map.on("click", (ev) => set(ev.lngLat.lat, ev.lngLat.lng));
   marker.on("dragend", () => {
     const at = marker.getLngLat();
-    set(at.lng, at.lat);
+    set(at.lat, at.lng);
   });
   const fn = e.search ? ctx.functions?.[e.search] : undefined;
   if (e.search && !fn) throw new Error(`No function "${e.search}" for the map's search`);
   if (fn)
     searchBox(view, fn, coordinator, (x, y) => {
       set(x, y);
-      map.flyTo({ center: [x, y], zoom: Math.max(map.getZoom(), 14) });
+      map.flyTo({ center: [y, x], zoom: Math.max(map.getZoom(), 14) });
     });
   draw();
 };
@@ -729,9 +729,9 @@ const click = async (view: MapView, e: Extract<MapInteractor, { select: "click" 
 /** Select the rows in view. The map's own marks are not filtered by it: they show the view anyway. */
 const extent = async (view: MapView, e: Extract<MapInteractor, { select: "extent" }>): Promise<void> => {
   const selection = resolve(view.ctx, e.as, () => Selection.intersect());
-  const first = view.layers.find((l) => l.mark.lng && l.mark.lat)?.mark;
-  const columns = e.columns ?? (first ? [first.lng as string, first.lat as string] : null);
-  if (!selection || !columns) throw new Error('The "extent" interactor needs "columns", or a mark with "lng" and "lat" before it');
+  const first = view.layers.find((l) => l.mark.latitude && l.mark.longitude)?.mark;
+  const columns = e.columns ?? (first ? [first.latitude as string, first.longitude as string] : null);
+  if (!selection || !columns) throw new Error('The "extent" interactor needs "columns", or a mark with "latitude" and "longitude" before it');
   const map = await view.ready;
   const update = (): void => {
     const b = view.bounds();
@@ -740,8 +740,8 @@ const extent = async (view: MapView, e: Extract<MapInteractor, { select: "extent
         clauseIntervals(
           columns.map((c) => column(c)),
           [
-            [b[0], b[2]],
             [b[1], b[3]],
+            [b[0], b[2]],
           ],
           { source: view, clients: new Set(view.layers) },
         ),
