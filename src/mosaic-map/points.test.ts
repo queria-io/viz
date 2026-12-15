@@ -23,6 +23,14 @@ describe("withTransform", () => {
     expect(map.transform?.height).toBe(400);
   });
 
+  it("builds the transform from the projected camera of MapLibre 6.22", () => {
+    const map: { _camera: object; transform?: { height: number; _nearZ: number; _farZ: number } } = {
+      _camera: { projectedCamera: { height: 400, nearZ: 8, farZ: 900, elevation: 0 } },
+    };
+    withTransform(map);
+    expect(map.transform).toEqual({ height: 400, _nearZ: 8, _farZ: 900, elevation: 0 });
+  });
+
   it("keeps the transform of a map that has one", () => {
     const map = { transform: { height: 300 }, _camera: { transform: { height: 1 } } };
     withTransform(map);
