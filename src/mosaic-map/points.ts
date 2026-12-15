@@ -58,14 +58,23 @@ type Shared = {
 
 const shared = new WeakMap<MapLibreMap, Shared>();
 
+/** What deck.gl reads of MapLibre's transform: the size, the clip planes and the elevation of the camera */
+const transformOf = (camera: { projectedCamera: { height: number; nearZ: number; farZ: number; elevation?: number } }) => {
+  const c = camera.projectedCamera;
+  return { height: c.height, _nearZ: c.nearZ, _farZ: c.farZ, elevation: c.elevation };
+};
+
 /**
- * deck.gl's MapboxOverlay reads `map.transform`, which MapLibre 6 moved to the map's camera. Give such a map a
- * `transform` that reads the camera's, so the points are drawn with both versions.
+ * deck.gl's MapboxOverlay reads `map.transform`, which MapLibre 6 removed: its camera has the transform (an older
+ * 6 build) or only the projected camera. Give such a map a `transform` that reads the camera's, so the points are
+ * drawn with both versions.
  */
 export const withTransform = (map: object): void => {
   if ("transform" in map || !("_camera" in map)) return;
   const camera = map._camera;
-  if (typeof camera === "object" && camera !== null && "transform" in camera) Object.defineProperty(map, "transform", { configurable: true, get: () => camera.transform });
+  if (typeof camera !== "object" || camera === null) return;
+  if ("transform" in camera) Object.defineProperty(map, "transform", { configurable: true, get: () => camera.transform });
+  else if ("projectedCamera" in camera) Object.defineProperty(map, "transform", { configurable: true, get: () => transformOf(camera as Parameters<typeof transformOf>[0]) });
 };
 
 /** Points drawn by deck.gl in the MapLibre map's WebGL context. */
