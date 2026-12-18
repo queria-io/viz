@@ -4,6 +4,8 @@ import type { Dataset } from "../client.js";
 import { TONES, type Tone } from "../render/look.js";
 import { BACKGROUND, PADDING, sizeOf, svgPng, withFooter } from "../render/export.js";
 import { renderSpec, type RenderDocOptions } from "./doc.js";
+import { esc } from "../render/escape.js";
+import { plotImage } from "./plot-image.js";
 import { mapSvg } from "../mosaic-map/image.js";
 
 export type SpecImageOptions = Pick<RenderDocOptions, "connection" | "recorded" | "connector" | "locale"> & {
@@ -43,15 +45,10 @@ export const specSvg = async (spec: Record<string, unknown>, { width = 552, heig
       const svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="${BACKGROUND[theme]}"/>${drawn.replace("<svg ", `<svg x="${PADDING}" y="${PADDING}" `)}</svg>`;
       return sources.length > 0 ? withFooter(svg, sources, theme, font, options.locale) : svg;
     }
-    // The plot's own SVG is the largest; legends are SVGs of their own.
-    const svgs = [...el.querySelectorAll("svg")].filter((s) => s.parentElement?.closest("svg") === null);
-    const plot = svgs.sort((a, b) => Number(b.getAttribute("width")) * Number(b.getAttribute("height")) - Number(a.getAttribute("width")) * Number(a.getAttribute("height")))[0];
-    if (!plot) throw new Error("The spec drew no plot");
-    if (!plot.getAttribute("xmlns")) plot.setAttribute("xmlns", SVG_NS);
-    plot.setAttribute("x", String(PADDING));
-    plot.setAttribute("y", String(PADDING));
-    const [w, h] = [Number(plot.getAttribute("width")) + PADDING * 2, Number(plot.getAttribute("height")) + PADDING * 2];
-    const svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="${BACKGROUND[theme]}"/>${plot.outerHTML}</svg>`;
+    const plot = plotImage(el);
+    const w = plot.width + PADDING * 2;
+    const h = plot.height + PADDING * 2;
+    const svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" color="${TONES[theme].fg}" font-family="${esc(font)}"><rect width="100%" height="100%" fill="${BACKGROUND[theme]}"/>${plot.draw(PADDING, PADDING)}</svg>`;
     return sources.length > 0 ? withFooter(svg, sources, theme, font, options.locale) : svg;
   } finally {
     doc.finalize();
