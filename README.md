@@ -58,6 +58,25 @@ Set `tip: false` to turn hover off. For custom text, use a SQL title or set a ti
 
 `specSvg(spec, { recorded, sources })` draws a spec with a plot as an SVG image on a solid background, with the sources and the Queria logo under it; `specPng` makes it a PNG in browsers. A spec of a map is drawn as the map with its points, legend and attribution, in browsers only (`mapSvg` in `queria/mosaic-map` does this for a map on the page). Exports include all plot panels and their legends. Browsers preserve the displayed layout and wrapped legend labels. In Node, set up a DOM such as jsdom's first. Without layout measurements, panels follow the spec's rows and columns and legend entries stack vertically.
 
+### Inspect plot labels
+
+In a browser, inspect at each intended width. A spec with an explicit plot width keeps it, just as in `specSvg`.
+
+```ts
+import { inspectSpec } from "@queria-io/viz";
+
+const report = await inspectSpec(spec, { connection: q, width: 354 });
+for (const issue of report.issues) {
+  if (issue.kind === "overlap") console.log(issue.a.text, issue.b.text, issue.width, issue.height);
+  else console.log(issue.label.text, issue.left, issue.right, issue.top, issue.bottom);
+}
+```
+
+Adjust the spec and run the check again. To check an existing HTML container or mounted SVG without rerunning queries, call `inspectLabels(root)` after `await doc.settled()` and `await document.fonts.ready`. The report is JSON-serializable. Label positions are in CSS pixels relative to the root. The index is in SVG text order, including skipped nodes. The report stops at 100 warnings and sets `truncated` if more are found. Check `checked` before interpreting an empty list. A hidden or unmeasurable root throws.
+
+These checks use axis-aligned bounding boxes of SVG text, with a tolerance of one CSS pixel. They can flag rotated text whose glyphs do not touch. They check the frame and nested SVG viewports, not arbitrary clip paths, HTML labels, maps or collisions with marks. They never edit the spec.
+
+
 ## HTML without a build step
 
 Load the elements from jsDelivr. MapLibre and DuckDB WASM are loaded from the same CDN when a map or a query first needs them, so a single HTML file is enough.

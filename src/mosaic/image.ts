@@ -5,6 +5,7 @@ import { TONES, type Tone } from "../render/look.js";
 import { BACKGROUND, PADDING, sizeOf, svgPng, withFooter } from "../render/export.js";
 import { renderSpec, type RenderDocOptions } from "./doc.js";
 import { esc } from "../render/escape.js";
+import { inspectLabels, type LabelReport } from "./inspect.js";
 import { plotImage } from "./plot-image.js";
 import { mapSvg } from "../mosaic-map/image.js";
 
@@ -20,12 +21,11 @@ export type SpecImageOptions = Pick<RenderDocOptions, "connection" | "recorded" 
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/**
- * Draw a spec with a plot as an SVG image. Its queries are answered from `recorded` when they have one, so a recorded
- * spec needs no DuckDB. A spec of a map is drawn as the map with its legend, in browsers only. In Node, set up a DOM
- * first (globalThis.document and window, such as jsdom's): Plot draws with it.
- */
-export const specSvg = async (spec: Record<string, unknown>, { width = 552, height = 231, theme = "light", font = "system-ui, sans-serif", sources = [], ...options }: SpecImageOptions = {}): Promise<string> => {
+async function withFigure<T>(
+  spec: Record<string, unknown>,
+  { width = 552, height = 231, theme = "light", font = "system-ui, sans-serif", ...options }: SpecImageOptions,
+  read: (el: HTMLDivElement) => T | Promise<T>,
+): Promise<T> {
   const el = document.createElement("div");
   el.style.cssText = `position:absolute;left:-10000px;top:0;width:${width}px;color:${TONES[theme].fg};font-family:${font}`;
   if (options.locale) el.lang = options.locale;
@@ -38,7 +38,31 @@ export const specSvg = async (spec: Record<string, unknown>, { width = 552, heig
   });
   try {
     await doc.settled();
-    const mapEl = map ? el.querySelector<HTMLElement>(".queria-map") : null;
+    return await read(el);
+  } finally {
+    doc.finalize();
+    el.remove();
+  }
+}
+
+/** Render at the requested size and inspect SVG text. Requires a browser with layout. */
+export function inspectSpec(spec: Record<string, unknown>, options: Omit<SpecImageOptions, "sources"> = {}): Promise<LabelReport> {
+  return withFigure(spec, options, async (el) => {
+    if (!el.querySelector("div.plot > svg")) throw new Error("The spec drew no plot");
+    await el.ownerDocument.fonts?.ready;
+    return inspectLabels(el);
+  });
+}
+
+/**
+ * Draw a spec with a plot as an SVG image. Its queries are answered from `recorded` when they have one, so a recorded
+ * spec needs no DuckDB. A spec of a map is drawn as the map with its legend, in browsers only. In Node, set up a DOM
+ * first (globalThis.document and window, such as jsdom's): Plot draws with it.
+ */
+export const specSvg = async (spec: Record<string, unknown>, { sources = [], ...options }: SpecImageOptions = {}): Promise<string> =>
+  withFigure(spec, options, async (el) => {
+    const { theme = "light", font = "system-ui, sans-serif" } = options;
+    const mapEl = Array.isArray(spec.map) ? el.querySelector<HTMLElement>(".queria-map") : null;
     const drawn = mapEl ? await mapSvg(mapEl) : null;
     if (drawn !== null) {
       const [w, h] = sizeOf(drawn).map((n) => n + PADDING * 2);
@@ -50,11 +74,7 @@ export const specSvg = async (spec: Record<string, unknown>, { width = 552, heig
     const h = plot.height + PADDING * 2;
     const svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" color="${TONES[theme].fg}" font-family="${esc(font)}"><rect width="100%" height="100%" fill="${BACKGROUND[theme]}"/>${plot.draw(PADDING, PADDING)}</svg>`;
     return sources.length > 0 ? withFooter(svg, sources, theme, font, options.locale) : svg;
-  } finally {
-    doc.finalize();
-    el.remove();
-  }
-};
+  });
 
 /** Draw a spec as a PNG image, as specSvg does, at `scale` times its size (2 by default). Browsers only. */
 export const specPng = async (spec: Record<string, unknown>, { scale = 2, ...options }: SpecImageOptions & { scale?: number } = {}): Promise<Blob> =>

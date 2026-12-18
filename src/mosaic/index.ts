@@ -4,7 +4,7 @@ export { renderDoc, renderSpec, ROW_HEIGHT, type Doc, type DocBlock, type Place,
 export { FORMATS, formatOf, type FormatName } from "./theme.js";
 export type { ComputeData, ComputeFn, ComputeTable } from "./compute.js";
 export type { SearchFn } from "../mosaic-map/map.js";
-export { specPng, specSvg, type SpecImageOptions } from "./image.js";
+export { inspectSpec, specPng, specSvg, type SpecImageOptions } from "./image.js";
 export type { TableOptions } from "./table.js";
 
 type TableModule = typeof import("./table.js");
@@ -14,3 +14,4 @@ export const tableAnswers = async (...args: Parameters<TableModule["tableAnswers
   (await import("./table.js")).tableAnswers(...args);
 export type { KpiOptions } from "./kpi.js";
 export { splitTextValues, textValues, type TextValue, type ValueOptions, type ValueSpec } from "./value.js";
+export { inspectLabels, type LabelBox, type LabelIssue, type LabelReport } from "./inspect.js";
