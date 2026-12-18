@@ -5,7 +5,7 @@ import { MosaicClient, type Param, type Selection } from "@uwdata/mosaic-core";
 import { first, Query, type ExprNode, type FilterExpr } from "@uwdata/mosaic-sql";
 import { channel, writeParams } from "../mosaic-map/map.js";
 import { esc } from "../render/escape.js";
-import type { ValueOptions } from "./value.js";
+import { formatValue, type ValueOptions } from "./value.js";
 
 /** A column, or one aggregate such as {"sum": "population"} or {"sql": "sum(a) / sum(b)"} */
 type Channel = string | Record<string, string | null>;
@@ -34,9 +34,7 @@ const num = (v: unknown): number | undefined => {
 
 /** A number for the reader: 万 and 億 on Japanese pages (K, M, B elsewhere) from 10,000 when compact, else in full. */
 export const kpiNumber = (v: number, lang: string, compact = true): string =>
-  compact && Math.abs(v) >= 1e4
-    ? new Intl.NumberFormat(lang, { notation: "compact", maximumSignificantDigits: 4 }).format(v)
-    : v.toLocaleString(lang, { maximumFractionDigits: 2 });
+  formatValue(v, { compact }, lang);
 
 /** The change as a rate with its sign, such as "+1.2%". Undefined when the number compared with is 0. */
 export const changeRate = (current: number, previous: number): string | undefined =>
@@ -127,14 +125,17 @@ export const queriaKpi = (coordinator: Coordinator, options: KpiOptions, locale 
   return element;
 };
 
-/** The HTML of a number in a sentence, such as "139.4万人". A dash without a number. */
-export const valueHtml = (value: number | undefined, options: Pick<ValueOptions, "unit" | "compact">, lang: string): string =>
-  value === undefined ? "–" : esc(kpiNumber(value, lang, options.compact ?? true) + (options.unit ?? ""));
+/** The HTML of an inline value. Escape both the data and the unit. */
+export const valueHtml = (value: unknown, options: Pick<ValueOptions, "unit" | "compact">, lang: string): string =>
+  esc(formatValue(value, options, lang));
 
-/** The element of a value input: a number in a sentence, shown as its placeholder until the number is there. */
+/** The element of a value input: shown as its placeholder until the value is there. */
 export const queriaValue = (coordinator: Coordinator, options: ValueOptions, locale = "ja", params: Params = new Map()): HTMLElement => {
   const element = Object.assign(document.createElement("span"), { className: "queria-value", textContent: options.placeholder ?? "" });
   element.style.fontVariantNumeric = "tabular-nums";
-  coordinator.connect(new NumberClient(element, options as KpiOptions, params, (row) => valueHtml(num(row?.value), options, locale)));
+  coordinator.connect(new NumberClient(element, options as KpiOptions, params, (row) => {
+    element.toggleAttribute("data-missing", row?.value == null);
+    return valueHtml(row?.value, options, locale);
+  }));
   return element;
 };
