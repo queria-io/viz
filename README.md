@@ -46,6 +46,12 @@ await renderDoc(el, {
 - `layout: "flow"` stacks the blocks; `layout: "grid"` places them on 12 columns by `place` (`x`, `y`, `w`, `h`, rows of 64px). Text blocks show their Markdown as plain text unless `text` draws it.
 - `renderSpec(el, spec, options)` draws one spec with its own `data` and `params`. In HTML, `<queria-doc datasets="..." src="doc.json">`; in React, `<Doc doc={doc} />`.
 
+### Chart tooltips
+
+Use axis labels with units, for example `xLabel: "Households"` and `yLabel: "Population change (people)"`. The default tooltip keeps a mark's title column alongside its values. A bar chart with a hidden value axis can also use a block title such as `Population | people` or `人口 ｜ 推計・人`. Without a label or a unit-bearing title the chart falls back to the field name. Use `yTickFormat: "percent"` for fractions such as 0.125. A percent sign in the label alone leaves 12.5 as 12.5.
+
+Set `tip: false` to turn hover off. For custom text, use a SQL title or set a title and an explicit tip object. Tooltips follow the document theme. On a dark page, dark hex text offset above or to the right of a matching bar uses the foreground color. Omit the text fill for labels that should always follow the theme.
+
 ### Recorded answers
 
 `record: true` keeps every query and its answer, with the version of each dataset (`await recorded()`), and `recorded` answers the same queries later without starting DuckDB, such as the first view of a page. Queries that were not recorded go to the connection. With a connection, the record is used only while every dataset is at the version it was recorded from; otherwise DuckDB draws the latest data. The tables of a document go to a schema named after its data, so the same document asks the same SQL on any page, and two documents on one page keep their tables apart. `q.arrow(sql)` returns a result as Arrow IPC bytes, and `queriaConnector`, `recordingConnector` and `replayConnector` are the Mosaic Connectors behind this.

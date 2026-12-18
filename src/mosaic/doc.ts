@@ -210,7 +210,7 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   const read = [...specs.map((f) => f.block.spec), ...frames.flatMap(valueTargets).map((t) => t.spec)];
   const target = ({ block, body }: (typeof specs)[number]) => {
     const height = doc.layout === "grid" && block.place ? block.place.h * ROW_HEIGHT + (block.place.h - 1) * GAP - (block.title ? 32 : 0) : null;
-    return { el: body, spec: sized(block.spec, body.clientWidth, height) };
+    return { el: body, title: block.title, spec: sized(block.spec, body.clientWidth, height) };
   };
   // A tab's blocks are drawn the first time it is shown: the data only its blocks read are not queried until then.
   // They are drawn one at a time, so a block shows as soon as the data it reads are made, while slower data are made.

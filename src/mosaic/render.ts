@@ -65,13 +65,15 @@ const rowsOf = (table: unknown): Record<string, unknown>[] => (table as { toArra
 const frame = (): Promise<void> =>
   new Promise((done) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => done()) : setTimeout(done, 16)));
 
+type Target = { el: HTMLElement; spec: Spec; title?: string };
+
 /** A document's Mosaic app: one coordinator and one set of Params, drawn into its elements a group of specs at a time. */
 export type DocApp = {
   coordinator: Coordinator;
   /** The document's Params and Selections by name */
   params: Map<string, Param<unknown> | Selection>;
   /** Draw the specs into their elements. The data they read become tables the first time a spec reads them. */
-  draw: (targets: readonly { el: HTMLElement; spec: Spec }[]) => Promise<void>;
+  draw: (targets: readonly Target[]) => Promise<void>;
   /** Resolves once every query has been answered and the plots have drawn their results */
   settled: () => Promise<void>;
   finalize: () => void;
@@ -163,8 +165,8 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     }
   };
   let first = true;
-  const drawOnce = async (targets: readonly { el: HTMLElement; spec: Spec }[]): Promise<void> => {
-    const specs = targets.map((t) => withLook(t.spec, look));
+  const drawOnce = async (targets: readonly Target[]): Promise<void> => {
+    const specs = targets.map((t) => withLook(t.spec, { ...look, title: t.title }));
     const fresh = Object.entries(usedData(data, specs)).filter(([name]) => !made.has(name));
     const computed = fresh.filter((e): e is [string, ComputeData] => isCompute(e[1]));
     const tables = Object.fromEntries(fresh.filter(([, d]) => !isCompute(d)).map(([name, d]) => [name, { replace: true, ...d }]));
@@ -192,13 +194,13 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     const readOrder = async (part: OrderPart) => (await readOwn(part.from, orderSql(part))).map((r) => r.v);
     // Numbers that cross 0 are colored red to blue around it. Read before the look, which picks the colors.
     const readRange = async (part: ColorPart) => (await readOwn(part.from, rangeSql(part)))[0] ?? { lo: null, hi: null };
-    const own = async (spec: Spec): Promise<Spec> => {
+    const own = async (spec: Spec, title?: string): Promise<Spec> => {
       const signed = await signedColors(spec, readRange).catch(() => spec);
-      const looked = withLook(signed, look);
+      const looked = withLook(signed, { ...look, title });
       return orderAxes(looked, readOrder).catch(() => looked);
     };
     // Params already made are kept: Mosaic makes only the ones it has not.
-    const place = async (group: readonly { el: HTMLElement; spec: Spec }[]): Promise<void> => {
+    const place = async (group: readonly Target[]): Promise<void> => {
       if (group.length === 0) return;
       const ast = parseSpec({ params: declared, vconcat: group.map((t) => t.spec) } as never, { inputs: INPUTS } as never);
       const { element } = await astToDOM(ast, { api, params: active } as never);
@@ -210,10 +212,10 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       group.forEach((t, i) => children[i] && (t.el.replaceChildren(children[i]), drawnInto.push(t.el)));
     };
     // The views that need no query of Queria's own are drawn at once. The others wait for their data to be made.
-    const looked = targets.map((t, i) => ({ el: t.el, spec: specs[i], raw: t.spec, waits: readsOwn(t.spec) }));
+    const looked = targets.map((t, i) => ({ el: t.el, spec: specs[i], raw: t.spec, title: t.title, waits: readsOwn(t.spec) }));
     await place(looked.filter((t) => !t.waits));
     const waiting = looked.filter((t) => t.waits);
-    await place(await Promise.all(waiting.map(async (t) => ({ el: t.el, spec: await own(t.raw) }))));
+    await place(await Promise.all(waiting.map(async (t) => ({ el: t.el, spec: await own(t.raw, t.title) }))));
     // When the data cannot be made, the views that read them have no rows: they say why instead of showing empty.
     const failed = await making.then(
       () => undefined,
@@ -232,7 +234,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   // One draw at a time: a later draw reads the tables and Params an earlier one makes.
   let drawing = Promise.resolve();
   let finalized = false;
-  const draw = (targets: readonly { el: HTMLElement; spec: Spec }[]): Promise<void> => {
+  const draw = (targets: readonly Target[]): Promise<void> => {
     const next = drawing.then(() => (targets.length > 0 && !finalized ? drawOnce(targets) : undefined));
     drawing = next.catch(() => undefined);
     return next;
