@@ -24,6 +24,7 @@ export type DocBlock = BlockBase &
 export type Doc = {
   version?: 3;
   title?: string;
+  description?: string;
   /** flow: blocks in reading order; grid: on 12 columns by `place` */
   layout?: "flow" | "grid";
   tabs?: { id: string; title: string }[];
@@ -52,9 +53,11 @@ export type RenderDocOptions = {
   /**
    * Draw a text block. `values` are the elements of its `:value[text]{...}` directives, in the order they are
    * written (code left out, see `splitTextValues`), to put where they are. By default the Markdown is shown as plain
-   * text with the numbers in it.
+   * text with the values in it.
    */
   text?: (markdown: string, el: HTMLElement, values: readonly HTMLElement[]) => void;
+  /** Resolve title and description directives with the views. Called with plain text after the first draw and on changes. */
+  onMetadata?: (metadata: { title: string; description: string }) => void;
   /** Zoom maps with Ctrl and the wheel only, so the page scrolls past them. */
   cooperativeGestures?: boolean;
   /** The API key that maps.queria.io counts the maps' loads against. Without one, the trial limit per IP address applies. */
@@ -93,6 +96,43 @@ const valueSlots = (markdown: string): { el: HTMLSpanElement; spec?: ValueSpec }
     else Object.assign(el, { textContent: "–", title: v.problem });
     return { el, spec: v.spec };
   });
+
+// Keep these value inputs outside the layout. Only read their values, never an error drawn in the slot.
+const metadataSlots = (doc: Doc, notify: NonNullable<RenderDocOptions["onMetadata"]>) => {
+  const field = (source = "") => {
+    const values = valueSlots(source);
+    const read = () => splitTextValues(source, (i) => {
+      const { el, spec } = values[i];
+      const value = el.querySelector(".queria-value");
+      return value && !value.hasAttribute("data-missing") ? value.textContent : spec?.placeholder ?? "–";
+    }).join("");
+    return { values, read };
+  };
+  const title = field(doc.title);
+  const description = field(doc.description);
+  const values = [...title.values, ...description.values];
+  let previous: { title: string; description: string } | undefined;
+  const update = () => {
+    const next = { title: title.read(), description: description.read() };
+    if (previous?.title === next.title && previous.description === next.description) return;
+    previous = next;
+    notify(next);
+  };
+  const observer = new MutationObserver(update);
+  let stopped = false;
+  return {
+    values,
+    start() {
+      if (stopped) return;
+      for (const { el } of values) observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-missing"] });
+      update();
+    },
+    stop() {
+      stopped = true;
+      observer.disconnect();
+    },
+  };
+};
 
 /** The block's frame, the element its content goes in, and the numbers in its text. */
 const frame = (block: DocBlock, text: RenderDocOptions["text"]) => {
@@ -206,8 +246,10 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   const root = el.firstElementChild;
   const specs = frames.filter((f): f is typeof f & { block: { type: "spec"; spec: Spec } } => f.block.type === "spec");
   // The numbers in the text are value inputs of the same coordinator, so they change with the views.
-  const valueTargets = (f: (typeof frames)[number]) => f.values.flatMap(({ el, spec }) => (spec ? [{ el: el as HTMLElement, spec: spec as Spec }] : []));
-  const read = [...specs.map((f) => f.block.spec), ...frames.flatMap(valueTargets).map((t) => t.spec)];
+  const valueTargets = (f: { values: ReturnType<typeof valueSlots> }) => f.values.flatMap(({ el, spec }) => (spec ? [{ el: el as HTMLElement, spec: spec as Spec }] : []));
+  const metadata = options.onMetadata && metadataSlots(doc, options.onMetadata);
+  const header = metadata ? valueTargets(metadata) : [];
+  const read = [...specs.map((f) => f.block.spec), ...frames.flatMap(valueTargets).map((t) => t.spec), ...header.map((t) => t.spec)];
   const target = ({ block, body }: (typeof specs)[number]) => {
     const height = doc.layout === "grid" && block.place ? block.place.h * ROW_HEIGHT + (block.place.h - 1) * GAP - (block.title ? 32 : 0) : null;
     return { el: body, title: block.title, spec: sized(block.spec, body.clientWidth, height) };
@@ -218,7 +260,10 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   // Tabs opened before the app has started are drawn once it has.
   let start: (app: DocApp) => void = () => undefined;
   const app = new Promise<DocApp>((resolve) => (start = resolve));
-  let drawing = Promise.resolve();
+  let drawing = app.then(async (a) => {
+    for (const t of header) await a.draw([t]).catch((error: unknown) => options.onError?.(error));
+    metadata?.start();
+  });
   const showTab = (tab: string | undefined): void => {
     if (shown.has(tab)) return;
     shown.add(tab);
@@ -280,6 +325,7 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
       return tableFromIPC(bytesOf(res), { useDate: true }).toArray() as Record<string, unknown>[];
     },
     finalize: () => {
+      metadata?.stop();
       drawn.finalize();
       // Another document may have been drawn into the element since: leave it there.
       if (root !== null && root.parentNode === el) el.replaceChildren();

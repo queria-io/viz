@@ -1,12 +1,22 @@
-// A number in a sentence: the "value" input ({"input": "value", "from", "value", "filterBy", "unit"}), and the
-// `:value[text]{from=... value=...}` directive that puts one in a text block. The number is an aggregate over the rows
+// A value in a sentence: the "value" input ({"input": "value", "from", "value", "filterBy", "unit"}), and the
+// `:value[text]{from=... value=...}` directive that puts one in a text block. A column or aggregate reads the rows
 // the selection lets through, as a KPI's, so it changes with the views.
 import type { KpiOptions } from "./kpi.js";
 
 /** The options of a value input, as a KPI's without the number compared with */
 export type ValueOptions = Pick<KpiOptions, "from" | "value" | "filterBy" | "unit" | "compact"> & {
-  /** Text shown until the number is there */
+  /** Text shown until the value is there */
   placeholder?: string;
+};
+
+/** Plain text for a value input. Preserve strings (including codes with leading zeros) and format only numbers. */
+export const formatValue = (value: unknown, { unit = "", compact = true }: Pick<ValueOptions, "unit" | "compact">, lang: string): string => {
+  if (typeof value === "string") return value + unit;
+  if (typeof value !== "bigint" && (typeof value !== "number" || !Number.isFinite(value))) return "–";
+  const text = compact && (value >= 1e4 || value <= -1e4)
+    ? new Intl.NumberFormat(lang, { notation: "compact", maximumSignificantDigits: 4 }).format(value)
+    : value.toLocaleString(lang, { maximumFractionDigits: 2 });
+  return text + unit;
 };
 
 /** The spec of a value input, with its Selection by name ("$name") */
@@ -58,7 +68,7 @@ const textValue = (label: string | undefined, attrs: string): TextValue => {
 /**
  * The `:value[text]{...}` directives of a text block's Markdown, in the order they are written, code left out.
  * Options: from (a data), value (a column) or sql (an aggregate, such as "sum(population)", where "$name" is a
- * Param), filterBy ("$name" of a Selection), unit, compact. The text in brackets is shown until the number is there.
+ * Param), filterBy ("$name" of a Selection), unit, compact. The text in brackets is shown until the value is there.
  */
 export const textValues = (markdown: string): TextValue[] =>
   [...markdown.replace(CODE, (code) => " ".repeat(code.length)).matchAll(DIRECTIVE)].map((m) => textValue(m[1], m[2]));

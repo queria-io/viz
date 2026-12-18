@@ -120,13 +120,17 @@ A `kpi` input in a document shows one number large, with its change from another
 
 `value` and `compare` are aggregates over the rows the selection lets through, as `fill` on a map (`{"sum": "col"}`, `{"count": null}`, `{"sql": "sum(a) / sum(b)"}`), or a column of data with one row. The change is written as "前年比 +0.9% (+1.3万人)". Numbers from 10,000 are written with 万 and 億 on Japanese pages and K, M, B elsewhere; `"compact": false` writes them in full. With `"unit": "%"`, the change is in points. `compareLabel` replaces "前年比".
 
-A `value` input is one number in a sentence, with the same `from`, `filterBy`, `value`, `unit` and `compact`. In a text block, write it as a directive, and it changes with the views as the plots do:
+A `value` input shows a number or text in a sentence, with the same `from`, `filterBy`, `value`, `unit` and `compact`. In a text block, write it as a directive, and it changes with the views as the plots do:
 
 ```md
-人口は :value[約140万]{from=pop sql="sum(population)" unit=人 filterBy=$filter} です。
+:value{from=area value=name}の人口は :value[約140万]{from=pop sql="sum(population)" unit=人 filterBy=$filter} です。
 ```
 
-`value=col` reads a column and `sql="..."` an aggregate (`$name` is a Param). The text in brackets is shown until the number is there. A directive in code is text. `textValues(markdown)` (also in `queria/value`, which loads nothing else) reads the directives of a text block, or says why one cannot be read; a `text` function of your own gets their elements, in the order `splitTextValues` finds them, to put in the text it draws.
+`value=col` reads a column and `sql="..."` an aggregate (`$name` is a Param). The text in brackets is shown until the result arrives. Strings keep their spelling and leading zeros. Cast a year to VARCHAR to display 2045 without a thousands separator. A missing value displays as –. A directive in code is text. `textValues(markdown)` (also in `@queria-io/viz/value`, which needs no DOM) reads the directives of a text block, or says why one cannot be read; a `text` function of your own gets their elements, in the order `splitTextValues` finds them, to put in the text it draws.
+
+`formatValue(value, options, locale)` from `@queria-io/viz/value` formats a result with the same `unit` and `compact` options. It returns plain text. Use `textContent` to display it.
+
+Pass `onMetadata: ({ title, description }) => { ... }` to `renderDoc` to resolve `:value` directives in the document's `title` and `description`. The callback receives plain text by the time `settled()` resolves and again when the values change. Missing results use the bracketed placeholder or “–”. Without the callback, those fields do not run any queries.
 
 ## Maps of your own
 

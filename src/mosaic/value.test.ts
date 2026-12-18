@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitTextValues, textValues } from "./value.js";
+import { formatValue, splitTextValues, textValues } from "./value.js";
 import { valueHtml } from "./kpi.js";
 
 describe("textValues", () => {
@@ -31,7 +31,25 @@ describe("splitTextValues", () => {
   });
 });
 
+describe("formatValue", () => {
+  it("preserves text, numeric codes and years", () => {
+    expect(formatValue("桜堤二丁目", {}, "ja")).toBe("桜堤二丁目");
+    expect(formatValue("00123", {}, "en")).toBe("00123");
+    expect(formatValue("2045", { unit: "年" }, "ja")).toBe("2045年");
+    expect(formatValue("A & B", {}, "en")).toBe("A & B");
+  });
+  it("keeps integer precision and shows a dash for missing or unsupported values", () => {
+    expect(formatValue(9007199254740993n, { compact: false }, "en")).toBe("9,007,199,254,740,993");
+    for (const missing of [null, undefined, NaN, Infinity, false, {}]) {
+      expect(formatValue(missing, { unit: "人" }, "ja")).toBe("–");
+    }
+  });
+});
+
 describe("valueHtml", () => {
+  it("escapes both column text and the unit", () => {
+    expect(valueHtml("<img src=x>&", { unit: "<b>" }, "ja")).toBe("&lt;img src=x&gt;&amp;&lt;b&gt;");
+  });
   it("writes the number with its unit", () => {
     expect(valueHtml(1394000, { unit: "人" }, "ja")).toBe("139.4万人");
     expect(valueHtml(1394000, { compact: false }, "en")).toBe("1,394,000");
