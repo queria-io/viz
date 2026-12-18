@@ -96,7 +96,8 @@ describe("withLook reading", () => {
 
   it("gives the first mark the tip, and none when a mark sets one", () => {
     const [bar, dot] = withLook({ plot: [{ mark: "barY", data: { from: "t" }, x: "k", y: "n" }, { mark: "dot", data: { from: "t" }, x: "k", y: "n" }] }).plot as Record<string, unknown>[];
-    expect([bar.tip, dot.tip]).toEqual([true, undefined]);
+    expect(bar.tip).toMatchObject({ fill: "#ffffff" });
+    expect(dot.tip).toBeUndefined();
     const own = withLook({ plot: [line, { mark: "dot", data: { from: "t" }, x: "d", y: "n", tip: true }] }).plot as Record<string, unknown>[];
     expect(own[0]).not.toHaveProperty("tip");
   });

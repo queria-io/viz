@@ -1,7 +1,8 @@
 // Queria's look for Mosaic specs, laid over the spec before Mosaic reads it: gray marks, the Queria purple for what
-// is highlighted, blue for amounts and red to blue around 0 for signs, the page's font, and number formats by name. It changes no value the spec sets itself.
+// is highlighted, blue for amounts and red to blue around 0 for signs, the page's font, and number formats by name. Offset bar labels in dark charts get a contrast check.
 import { DIVERGING, mix, RAMP } from "../mosaic-map/palette.js";
 import { TONES, type Tone } from "../render/look.js";
+import { tipOptions } from "./tip.js";
 import { isColor } from "./signs.js";
 
 type Spec = Record<string, unknown>;
@@ -54,9 +55,14 @@ const canTip = (e: unknown): e is Spec =>
  * The tip of the first mark that can show one, when no mark of the plot sets tip: one tip a plot, so a line and the
  * dots on it do not show two. Lines and areas by the nearest x, the rest by the pointer.
  */
-const tipAt = (entries: unknown[]): ((i: number, e: Spec) => Spec) => {
+const tipAt = (entries: unknown[], plot: Spec, options: LookOptions) => {
   const at = entries.some((e) => isObject(e) && "tip" in e) ? -1 : entries.findIndex(canTip);
-  return (i, e) => (i !== at ? {} : { tip: LINES.has(String(e.mark)) || e.mark === "areaY" ? { pointer: "x" } : true });
+  return (i: number, e: Spec): Spec => {
+    if (i !== at && !e.tip) return {};
+    if (typeof e.tip === "string" && e.tip.startsWith("$")) return {};
+    const line = i === at && (LINES.has(String(e.mark)) || e.mark === "areaY");
+    return { tip: { ...(line && { pointer: "x" }), ...tipOptions(plot, e, options) } };
+  };
 };
 /** Lines join their rows along x (y for lineX), whatever order the query returns them in, unless the spec sets sort. */
 const sortOf = (e: Spec): Spec =>
@@ -101,7 +107,7 @@ export const jaTicks = (v: unknown, i: number, ticks: unknown[]): string => {
 
 const isObject = (v: unknown): v is Spec => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export type LookOptions = { tone?: Tone; font?: string; locale?: string };
+export type LookOptions = { title?: string; tone?: Tone; font?: string; locale?: string };
 
 /** Formats named in the values of an object, replaced by their functions. */
 const withFormats = (o: Spec, locale?: string): Spec =>
@@ -137,21 +143,38 @@ const gridOf = (spec: Spec): Spec => {
   return marks.some((m) => /^(barX|rectX|areaX|lineX|dotX)$/.test(m)) ? { xGrid: true } : { yGrid: true };
 };
 
+// Only correct fixed dark ink on offset labels outside bars. Text placed on
+// top of a mark may need dark ink even when the page is dark.
+const darkInk = (fill: unknown): boolean => {
+  if (typeof fill !== "string") return false;
+  if (fill.toLowerCase() === "black") return true;
+  if (!/^#([a-f0-9]{3}|[a-f0-9]{6})$/i.test(fill)) return false;
+  const hex = fill.length === 4 ? fill.slice(1).replace(/./g, "$&$&") : fill.slice(1);
+  const rgb = Number.parseInt(hex, 16);
+  return 0.2126 * (rgb >> 16) + 0.7152 * ((rgb >> 8) & 255) + 0.0722 * (rgb & 255) < 100;
+};
+
 /** A plot's marks and interactors in Queria's look. */
-const lookOfPlot = (entries: unknown[], { tone = "light", locale }: LookOptions): unknown[] => {
+const lookOfPlot = (plot: Spec, entries: unknown[], options: LookOptions): unknown[] => {
+  const { tone = "light", locale } = options;
   const { fg, base, accent } = TONES[tone];
   // A mark with a highlight after it is purple, and the highlight grays what is not selected.
   const markBefore = (i: number): number => {
     for (let j = i - 1; j >= 0; j--) if (isObject(entries[j]) && typeof (entries[j] as Spec).mark === "string") return j;
     return -1;
   };
-  const tipOf = tipAt(entries);
+  const tipOf = tipAt(entries, plot, options);
+  const outside = (text: Spec) => tone === "dark" && !plot.style && entries.some((m) => {
+    if (!isObject(m) || m.x !== text.x || m.y !== text.y) return false;
+    return (m.mark === "barX" && Number(text.dx) > 0) || (m.mark === "barY" && Number(text.dy) < 0);
+  });
   const highlighted = new Set(entries.flatMap((e, i) => (isObject(e) && e.select === "highlight" ? [markBefore(i)] : [])));
   return entries.map((e, i) => {
     if (!isObject(e)) return e;
     if (typeof e.mark === "string") {
       // Plot's 1.5px lines read thin at a dashboard's size
-      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: 2 } : {}), ...tipOf(i, e), ...sortOf(e), ...orderOf(e), ...withFormats(e, locale) };
+      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: 2 } : {}), ...sortOf(e), ...orderOf(e), ...withFormats(e, locale), ...tipOf(i, e) };
+      if (e.mark === "text" && !e.stroke && darkInk(e.fill) && outside(e)) return { ...mark, fill: fg };
       if (KEEP.test(e.mark) || "fill" in e || "stroke" in e) return mark;
       if (e.mark === "text") return { ...mark, fill: fg };
       const color = highlighted.has(i) ? accent : base;
@@ -195,14 +218,14 @@ export const withLook = (spec: Spec, options: LookOptions = {}): Spec => {
   const { tone = "light", font = "system-ui, sans-serif", locale } = options;
   if (Array.isArray(spec.plot)) {
     const style = { fontFamily: font, fontSize: "14px", color: TONES[tone].muted, background: "transparent" };
-    return { ...numberColors(spec), ...colorLabel(spec), ...bottomMargin(spec), ...gridOf(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec.plot, options)) };
+    return { ...numberColors(spec), ...colorLabel(spec), ...bottomMargin(spec), ...gridOf(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec, spec.plot, options)) };
   }
   if (Array.isArray(spec.map)) {
     const { map, ...attributes } = spec;
     return { input: "queriaMap", entries: map, ...attributes };
   }
   for (const key of ["hconcat", "vconcat"] as const)
-    if (Array.isArray(spec[key])) return { ...spec, [key]: (spec[key] as unknown[]).map((s) => (isObject(s) ? withLook(s, options) : s)) };
+    if (Array.isArray(spec[key])) return { ...spec, [key]: (spec[key] as unknown[]).map((s) => (isObject(s) ? withLook(s, { ...options, title: undefined }) : s)) };
   return spec;
 };
 
