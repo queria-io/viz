@@ -13,17 +13,26 @@ describe("formatOf", () => {
 });
 
 describe("withLook", () => {
-  it("grays marks, makes highlighted ones purple, and names formats", () => {
+  it("colors marks blue, grays what a highlight leaves out, and names formats", () => {
     const spec = withLook({
       plot: [{ mark: "barX", x: "a" }, { select: "toggleY", as: "$c" }, { select: "highlight", by: "$c" }, { mark: "ruleX", x: 0 }, { mark: "dot", fill: "k" }],
       xTickFormat: "ja-compact",
     });
     const [bar, , highlight, rule, dot] = spec.plot as Record<string, unknown>[];
-    expect(bar.fill).toBe("#7846be");
-    expect(highlight.fill).toBe("#a1a1aa");
+    expect(bar.fill).toBe("#3460fb");
+    expect(highlight.fill).toBe("#cccccc");
     expect(rule.stroke).toBe("#a1a1aa");
     expect(dot.fill).toBe("k");
     expect(typeof spec.xTickFormat).toBe("function");
+  });
+  it("writes amounts in short form and leaves out labels that repeat a column's name", () => {
+    const spec = withLook({ plot: [{ mark: "barY", x: "name", y: "人口" }] }, { locale: "ja" });
+    expect((spec.yTickFormat as (v: unknown) => string)(14_000_000)).toBe("1400万");
+    expect(spec.xLabel).toBeNull();
+    const across = withLook({ plot: [{ mark: "barX", x: "n", y: "name" }] }, { locale: "ja" });
+    expect((across.xTickFormat as (v: unknown) => string)(14_000_000)).toBe("1400万");
+    expect(withLook({ plot: [{ mark: "barY", x: "name", y: "n" }], xLabel: "県" }).xLabel).toBe("県");
+    expect(withLook({ plot: [{ mark: "barY", x: "都道府県", y: "n" }] })).not.toHaveProperty("xLabel");
   });
   it("makes the map an input, inside concats too", () => {
     expect(withLook({ hconcat: [{ map: [{ mark: "dot" }], height: 300 }] })).toEqual({ hconcat: [{ input: "queriaMap", entries: [{ mark: "dot" }], height: 300 }] });

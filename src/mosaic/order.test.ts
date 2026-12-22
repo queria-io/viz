@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orderAxes, orderedAxes, orderedValues, orderSql, withOrders } from "./order.js";
+import { orderAxes, orderedAxes, orderedValues, orderSql, ordersRows, withOrders } from "./order.js";
 
 const bar = (from: string) => ({ mark: "barX", data: { from }, x: "v", y: "name", sort: { y: "data" } });
 
@@ -15,6 +15,19 @@ describe("orderedAxes", () => {
     expect(orderedAxes({ plot: [{ ...bar("top"), sort: { y: "-x" } }] })).toEqual({});
     expect(orderedAxes({ plot: [{ ...bar("top"), sort: { y: "data", reverse: true } }, bar("bottom")] })).toEqual({});
     expect(orderedAxes({ plot: [{ ...bar("top"), sort: { y: "data", limit: 10 } }] })).toEqual({});
+  });
+});
+
+describe("ordersRows", () => {
+  it("looks for ORDER BY of the query itself", () => {
+    expect(ordersRows("SELECT a FROM t ORDER BY b")).toBe(true);
+    expect(ordersRows("SELECT row_number() OVER (ORDER BY b) FROM (SELECT * FROM t ORDER BY a)")).toBe(false);
+    expect(ordersRows("SELECT ' order by ' AS a FROM t -- order by a")).toBe(false);
+  });
+  it("orders bars without a sort by data in order", () => {
+    const { sort: _, ...plain } = bar("top");
+    expect(orderedAxes({ plot: [plain] }, () => true)).toEqual({ y: [{ from: "top", column: "name" }] });
+    expect(orderedAxes({ plot: [plain] }, () => false)).toEqual({});
   });
 });
 

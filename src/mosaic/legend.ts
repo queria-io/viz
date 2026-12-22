@@ -80,6 +80,7 @@ type MosaicPlot = {
   element: HTMLElement;
   render: () => Promise<void>;
   getAttribute: (name: string) => unknown;
+  setAttribute?: (name: string, value: unknown) => unknown;
   legends?: readonly { legend: { element: HTMLElement } }[];
 };
 
@@ -88,6 +89,22 @@ const ABOVE = "display:flex;flex-direction:column;gap:2px;order:-1";
 
 /** The observer that places the legends again when the figure changes size, for each plot */
 const watching = new WeakMap<MosaicPlot, ResizeObserver>();
+
+/** The height a plot was given, and how often its legends have changed it */
+const heights = new WeakMap<MosaicPlot, { given: number; changes: number }>();
+/** A figure settles in one or two changes. More would go back and forth between a corner and the room above. */
+const MAX_CHANGES = 4;
+
+/** Draw the figure without the height its legends take above it, so that both fit where the figure was. */
+const leave = (plot: MosaicPlot, above: number): void => {
+  const height = Number(plot.getAttribute("height"));
+  const { given, changes } = heights.get(plot) ?? { given: height, changes: 0 };
+  const next = given - above;
+  if (!plot.setAttribute || !(next >= 120) || Math.abs(next - height) < 2 || changes >= MAX_CHANGES) return;
+  heights.set(plot, { given, changes: changes + 1 });
+  plot.setAttribute("height", next);
+  void plot.render();
+};
 
 /** Place the box of legends over an empty corner of the figure's plotting area, or above the figure. */
 const layout = (plot: MosaicPlot, svg: SVGSVGElement, view: View, box: HTMLElement): void => {
@@ -114,12 +131,14 @@ const layout = (plot: MosaicPlot, svg: SVGSVGElement, view: View, box: HTMLEleme
   }
   if (corner === null) {
     box.style.cssText = ABOVE;
+    leave(plot, Math.ceil(box.getBoundingClientRect().height));
     return;
   }
   const at = cornerRect(area, size, corner);
   const parent = plot.element.getBoundingClientRect();
   box.style.left = `${at.left - parent.left}px`;
   box.style.top = `${at.top - parent.top}px`;
+  leave(plot, 0);
 };
 
 /** Put the legends of a drawn plot over an empty corner of its plotting area, or above the figure. */

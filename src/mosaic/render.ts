@@ -22,7 +22,8 @@ import { readersOf, usedData, withLook } from "./theme.js";
 import { setValues, splitValues } from "./selection-value.js";
 import { fitPlots, showError } from "./fit.js";
 import { placePlotLegends } from "./legend.js";
-import { orderAxes, orderedAxes, orderSql, type OrderPart } from "./order.js";
+import { groupedColors, groupsSql, mirroredAmounts } from "./groups.js";
+import { orderAxes, orderedAxes, orderSql, ordersRows, type OrderPart } from "./order.js";
 import { colorParts, type ColorPart, rangeSql, signedColors } from "./signs.js";
 
 type Spec = Record<string, unknown>;
@@ -54,9 +55,9 @@ export type DrawOptions = {
 };
 
 /** Whether a spec, at any depth of hconcat and vconcat, needs a query of Queria's own before it is drawn */
-const readsOwn = (spec: Spec): boolean =>
-  (["hconcat", "vconcat"] as const).some((k) => Array.isArray(spec[k]) && (spec[k] as unknown[]).some((s) => typeof s === "object" && s !== null && readsOwn(s as Spec))) ||
-  Object.keys(orderedAxes(spec)).length > 0 ||
+const readsOwn = (spec: Spec, isOrdered: (from: string) => boolean): boolean =>
+  (["hconcat", "vconcat"] as const).some((k) => Array.isArray(spec[k]) && (spec[k] as unknown[]).some((s) => typeof s === "object" && s !== null && readsOwn(s as Spec, isOrdered))) ||
+  Object.keys(orderedAxes(spec, isOrdered)).length > 0 ||
   colorParts(spec).length > 0;
 
 /** The rows of a query's answer */
@@ -194,10 +195,13 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     const readOrder = async (part: OrderPart) => (await readOwn(part.from, orderSql(part))).map((r) => r.v);
     // Numbers that cross 0 are colored red to blue around it. Read before the look, which picks the colors.
     const readRange = async (part: ColorPart) => (await readOwn(part.from, rangeSql(part)))[0] ?? { lo: null, hi: null };
+    const readNames = async (part: ColorPart) => (await readOwn(part.from, groupsSql(part))).map((r) => r.v);
+    const isOrdered = (from: string): boolean => typeof data[from]?.query === "string" && ordersRows(String(data[from].query));
     const own = async (spec: Spec, title?: string): Promise<Spec> => {
       const signed = await signedColors(spec, readRange).catch(() => spec);
-      const looked = withLook(signed, { ...look, title });
-      return orderAxes(looked, readOrder).catch(() => looked);
+      const colored = await groupedColors(signed, options.tone ?? "light", readNames);
+      const looked = withLook(await mirroredAmounts(colored, options.locale, readOwn), { ...look, title });
+      return orderAxes(looked, readOrder, isOrdered).catch(() => looked);
     };
     // Params already made are kept: Mosaic makes only the ones it has not.
     const place = async (group: readonly Target[]): Promise<void> => {
@@ -212,7 +216,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       group.forEach((t, i) => children[i] && (t.el.replaceChildren(children[i]), drawnInto.push(t.el)));
     };
     // The views that need no query of Queria's own are drawn at once. The others wait for their data to be made.
-    const looked = targets.map((t, i) => ({ el: t.el, spec: specs[i], raw: t.spec, title: t.title, waits: readsOwn(t.spec) }));
+    const looked = targets.map((t, i) => ({ el: t.el, spec: specs[i], raw: t.spec, title: t.title, waits: readsOwn(t.spec, isOrdered) }));
     await place(looked.filter((t) => !t.waits));
     const waiting = looked.filter((t) => t.waits);
     await place(await Promise.all(waiting.map(async (t) => ({ el: t.el, spec: await own(t.raw, t.title) }))));

@@ -39,6 +39,12 @@ export const ROLES = {
   },
 } as const;
 
+/** Colors of groups, such as cities, in order. The first is the main color. */
+export const GROUPS = {
+  light: ["#3460fb", "#d2a400", "#0f9d8f", "#d9487d", "#7c5cd6", "#5f8f2e", "#8a8a94"],
+  dark: ["#7096f8", "#f2c94c", "#3cc4b4", "#f0799f", "#b094f2", "#a0cc6a", "#a1a1aa"],
+} as const;
+
 /** The page's font, unless it is the browser's default serif: pages that set no font get a sans-serif. */
 export const fontOf = (family: string): string | undefined =>
   family === "" || /^("?times new roman"?|"?times"?|serif|-webkit-standard)$/i.test(family.split(",")[0].trim()) ? undefined : family;
