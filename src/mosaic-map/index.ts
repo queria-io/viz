@@ -4,5 +4,5 @@
 export { queriaMap, mapOf, circle, withinSql, type MapContext, type MapInteractor, type MapMark, type MapOptions, type SearchFn } from "./map.js";
 export { MAP_STYLES, mapStyleUrl, type AddedMapLayer } from "./layers.js";
 export type { Tone } from "./tone.js";
-export { PALETTES, type Palette } from "./palette.js";
+export { PALETTES, type MapColors, type Palette } from "./palette.js";
 export { mapSvg, legendSvg } from "./image.js";

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ROLES } from "../render/look.js";
 import { describe, expect, it } from "vitest";
 import { specSvg } from "./image.js";
 import { inkOn, labeledMark, labelRender } from "./labels.js";
@@ -23,7 +24,7 @@ describe("value labels", () => {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const group = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "g"));
     const values = { x: [0, 90, 0, 90], y: [50, 40, 50, 44], z: ["a", "a", "b", "b"], channels: { y: { value: [1, 30, 1, 20] } } };
-    labelRender({ mark: "lineY" }, { tone: "light", format: String })([0, 1, 2, 3], {}, values, { width: 100, marginTop: 0, marginLeft: 0, marginRight: 0 }, {}, () => group);
+    labelRender({ mark: "lineY" }, { roles: ROLES.light, format: String })([0, 1, 2, 3], {}, values, { width: 100, marginTop: 0, marginLeft: 0, marginRight: 0 }, {}, () => group);
     await Promise.resolve();
     const texts = [...svg.querySelectorAll("text")];
     expect(texts.map((t) => t.textContent)).toEqual(["30", "20"]);

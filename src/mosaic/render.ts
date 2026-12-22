@@ -12,6 +12,7 @@ import {
 import { astToDOM, parseSpec } from "@uwdata/mosaic-spec";
 import { createAPIContext } from "@uwdata/vgplot";
 import type { Tone } from "../render/look.js";
+import { type Theme, themeOf } from "../render/themes.js";
 import { queriaMap, type MapContext, type MapOptions, type SearchFn } from "../mosaic-map/map.js";
 import { queriaTable, type TableOptions } from "./table.js";
 import { queriaKpi, queriaValue, type KpiOptions } from "./kpi.js";
@@ -36,6 +37,8 @@ export type DrawOptions = {
   /** The schema of the tables Mosaic creates, so that documents on one page keep their tables apart. */
   schema: string;
   tone: Tone;
+  /** The colors of the charts and maps */
+  theme?: Theme;
   font: string;
   locale?: string;
   cooperativeGestures?: boolean;
@@ -98,7 +101,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   const gated: Connector = { query };
   const coordinator = new Coordinator(gated, { logger: null, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
-  const ctx: MapContext = { params: active, tone: options.tone, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, maps: [], pending: new Set(), functions: options.functions };
+  const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, maps: [], pending: new Set(), functions: options.functions };
   const api = createAPIContext({
     coordinator,
     extensions: {
@@ -109,7 +112,8 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       slider: (o: Parameters<typeof keptSlider>[1]) => keptSlider(coordinator, o),
     },
   });
-  const look = { tone: options.tone, font: options.font, locale: options.locale };
+  const theme = options.theme ?? themeOf(undefined, options.tone);
+  const look = { tone: options.tone, theme, font: options.font, locale: options.locale };
   const { params: declared, values } = splitValues(params);
   // The data made into tables so far, and the elements drawn into
   const made = new Set<string>();
@@ -199,7 +203,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     const isOrdered = (from: string): boolean => typeof data[from]?.query === "string" && ordersRows(String(data[from].query));
     const own = async (spec: Spec, title?: string): Promise<Spec> => {
       const signed = await signedColors(spec, readRange).catch(() => spec);
-      const colored = await groupedColors(signed, options.tone ?? "light", readNames);
+      const colored = await groupedColors(signed, theme, readNames);
       const looked = withLook(await mirroredAmounts(colored, options.locale, readOwn), { ...look, title });
       return orderAxes(looked, readOrder, isOrdered).catch(() => looked);
     };

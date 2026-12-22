@@ -4,6 +4,7 @@ import { clauseIntervals, clausePoint, clausePoints, isParam, isSelection, Mosai
 import { type FilterExpr, avg, column, count, first, last, max, median, min, mode, Query, stddev, sum, variance, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, mapStyleUrl, type AddedMapLayer, type AreaLevel, type MapLayer } from "./layers.js";
+import type { MapColors } from "./palette.js";
 import type { Tone } from "./tone.js";
 import type { Palette } from "./palette.js";
 import { arrowGeometry } from "./arrow.js";
@@ -79,6 +80,8 @@ export type MapOptions = {
 export type MapContext = {
   params: Map<string, Param<unknown> | Selection>;
   tone: Tone;
+  /** The colors of the layers, instead of the standard ones for the tone */
+  colors?: MapColors;
   locale?: string;
   cooperativeGestures?: boolean;
   /** The API key for maps.queria.io */
@@ -419,7 +422,7 @@ class LayerClient extends MosaicClient {
       const name = channelName(m.fill);
       if (this.domain === undefined && name !== undefined && table.numRows > 0) this.domain = domainOf(Array.from(table.getChild(name)?.toArray() ?? []));
       this.deck ??= new DeckPoints(map, this.id);
-      this.added = await this.deck.draw(table, this.layer() as DotLayer, { index: this.index, locale: this.view.ctx.locale, tone: this.view.ctx.tone });
+      this.added = await this.deck.draw(table, this.layer() as DotLayer, { index: this.index, locale: this.view.ctx.locale, tone: this.view.ctx.tone, colors: this.view.ctx.colors });
       // Set once deck.gl draws the table: until then, a picked index is of the points drawn before.
       this.points = table;
       this.view.drawLegend();
@@ -448,7 +451,7 @@ class LayerClient extends MosaicClient {
     }
     if (m.mark === "area") this.byTile = new Map(rows.map((r) => [areaCode(m.area as AreaLevel, r[m.code as string]) ?? "", r[m.code as string]]));
     this.rows = rows;
-    this.added = await addMapLayers(map, [{ layer, rows, id: this.id, index: this.index }], { locale: this.view.ctx.locale, tone: this.view.ctx.tone });
+    this.added = await addMapLayers(map, [{ layer, rows, id: this.id, index: this.index }], { locale: this.view.ctx.locale, tone: this.view.ctx.tone, colors: this.view.ctx.colors });
     this.view.drawLegend();
     // Areas are drawn from the boundary tiles, which have no tiles below their source's minzoom.
     const minZoom = m.mark === "area" ? (map.getSource(boundarySource(m.area as AreaLevel))?.minzoom ?? 0) : 0;

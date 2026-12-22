@@ -1,8 +1,8 @@
-// Colors of groups. A plot that colors its marks by a column of names and sets no colors of its own gets Queria's
-// colors; names that start with a number, such as age groups (0〜14歳, 15〜64歳), are steps of one thing and get light to
-// dark blue. The spec does not say which names there are, so Queria reads them before it draws.
+// Colors of groups. A plot that colors its marks by a column of names and sets no colors of its own gets the
+// colors of the theme; names that start with a number, such as age groups (0〜14歳, 15〜64歳), are steps of one thing and get light to
+// dark. The spec does not say which names there are, so Queria reads them before it draws.
 import { mix } from "../mosaic-map/palette.js";
-import { GROUPS, ROLES, type Tone } from "../render/look.js";
+import type { Theme } from "../render/themes.js";
 import { type ColorPart, colorParts, isColor } from "./signs.js";
 
 type Spec = Record<string, unknown>;
@@ -14,13 +14,13 @@ const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 export const groupsSql = (part: ColorPart): string => `SELECT ${quote(part.column)} AS v FROM ${quote(part.from)} GROUP BY 1 ORDER BY 1 LIMIT 20`;
 
 /** The colors for the names, or none when they are not names, or are more than there are colors. */
-export const groupColors = (names: readonly unknown[], tone: Tone): string[] | undefined => {
+export const groupColors = (names: readonly unknown[], { roles, groups }: Theme): string[] | undefined => {
   const known = names.filter((v) => v !== null && v !== undefined);
   if (known.length === 0 || !known.every((v) => typeof v === "string")) return undefined;
-  const { soft, main, strong } = ROLES[tone];
+  const { soft, main, strong } = roles;
   const steps = known.length > 1 && known.length <= 7 && known.every((v) => /^\s*[0-9０-９]/.test(v));
   if (steps) return known.map((_, i) => mix([soft, main, strong], i / (known.length - 1)));
-  return known.length <= GROUPS[tone].length ? [...GROUPS[tone]] : undefined;
+  return known.length <= groups.length ? [...groups] : undefined;
 };
 
 /** A plot of bars colored by a column: the axis they measure along, and the columns of the group and the amount */
@@ -55,13 +55,13 @@ export const mirroredAmounts = async (spec: Spec, locale: string | undefined, ro
 };
 
 /** The spec with the colors of its groups, at any depth of hconcat and vconcat. `names` reads the names of a part. */
-export const groupedColors = async (spec: Spec, tone: Tone, names: (part: ColorPart) => Promise<unknown[]>): Promise<Spec> => {
+export const groupedColors = async (spec: Spec, theme: Theme, names: (part: ColorPart) => Promise<unknown[]>): Promise<Spec> => {
   for (const key of ["hconcat", "vconcat"] as const)
     if (Array.isArray(spec[key]))
-      return { ...spec, [key]: await Promise.all((spec[key] as unknown[]).map((s) => (isObject(s) ? groupedColors(s, tone, names) : s))) };
+      return { ...spec, [key]: await Promise.all((spec[key] as unknown[]).map((s) => (isObject(s) ? groupedColors(s, theme, names) : s))) };
   const parts = colorParts(spec);
   if (parts.length === 0) return spec;
   const read = await Promise.all(parts.map(names)).catch(() => undefined);
-  const colors = read && groupColors([...new Set(read.flat())].sort(), tone);
+  const colors = read && groupColors([...new Set(read.flat())].sort(), theme);
   return colors ? { ...spec, colorRange: colors } : spec;
 };

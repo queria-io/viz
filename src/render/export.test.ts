@@ -19,8 +19,8 @@ describe("withFooter", () => {
   });
 
   it("writes the word before the sources in the page's language", () => {
-    expect(withFooter(chart, sources, "light", "sans-serif", "ja")).toContain("出典: e-Stat");
-    expect(withFooter(chart, sources, "light", "sans-serif", "en")).toContain("Source: e-Stat");
+    expect(withFooter(chart, sources, "light", "sans-serif", { locale: "ja" })).toContain("出典: e-Stat");
+    expect(withFooter(chart, sources, "light", "sans-serif", { locale: "en" })).toContain("Source: e-Stat");
   });
 
   it("squeezes a long line to fit", () => {
