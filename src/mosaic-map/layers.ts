@@ -757,6 +757,8 @@ export const addMapLayers = async (
     // The text comes from the data, so it is set as text, never as HTML. The popup is white in either theme.
     const body = div("white-space:pre-line;font-size:12px;line-height:1.4;color:#171717", text);
     popup.setLngLat(e.lngLat).setDOMContent(body).addTo(map);
+    // The popup opens under the finger: it must not take the pointer from the map, which would close it at once.
+    popup.getElement().style.pointerEvents = "none";
   };
   const leave = () => popup.remove();
   const ids = [...hovers.keys()];

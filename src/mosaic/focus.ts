@@ -38,5 +38,5 @@ export const markClickable = (plot: FocusPlot): void => {
   });
   // With a finger, dragging over a figure scrolls the page: a range is picked with a mouse or a pen.
   if (globalThis.matchMedia?.("(pointer: coarse)").matches)
-    plot.element.querySelectorAll<SVGElement>('g[class^="interval-"]').forEach((g) => (g.style.pointerEvents = "none"));
+    plot.element.querySelectorAll<SVGElement>('g[class^="interval-"] *').forEach((g) => (g.style.pointerEvents = "none"));
 };
