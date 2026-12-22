@@ -13,14 +13,28 @@ type Channel = (typeof CHANNELS)[number];
 /** One mark's part of an ordered axis: the column it puts on the axis and the data it reads */
 export type OrderPart = { from: string; column: string };
 
+/** The axis on which a bar has a name, and the data it reads */
+const bandOf = (m: Spec): Channel | undefined => (m.mark === "barX" ? "y" : m.mark === "barY" ? "x" : undefined);
+const fromOf = (m: Spec): string => (isObject(m.data) && typeof m.data.from === "string" ? m.data.from : "");
+
+/** Whether the rows of a query come in an order it asks for: ORDER BY outside of any parentheses */
+export const ordersRows = (sql: string): boolean => {
+  const bare = sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*/g, "");
+  const outer = (s: string): string => {
+    const next = s.replace(/\([^()]*\)/g, " ");
+    return next === s ? s : outer(next);
+  };
+  return /\border\s+by\b/i.test(outer(bare));
+};
+
 /** The axes of a plot whose marks keep the order of their rows, and where their values come from */
-export const orderedAxes = (spec: Spec): Partial<Record<Channel, OrderPart[]>> => {
+export const orderedAxes = (spec: Spec, isOrdered: (from: string) => boolean = () => false): Partial<Record<Channel, OrderPart[]>> => {
   if (!Array.isArray(spec.plot)) return {};
   const out: Partial<Record<Channel, OrderPart[]>> = {};
   for (const ch of CHANNELS) {
     if (`${ch}Domain` in spec) continue;
     const marks = spec.plot.filter((m): m is Spec => isObject(m) && typeof m.mark === "string");
-    const sorting = marks.filter((m) => isObject(m.sort) && m.sort[ch] === "data");
+    const sorting = marks.filter((m) => (isObject(m.sort) && m.sort[ch] === "data") || (bandOf(m) === ch && !("sort" in m) && isOrdered(fromOf(m))));
     if (sorting.length === 0) continue;
     // A sort that reverses or limits the order is left to Plot: the domain given in its place would undo it.
     if (sorting.some((m) => isObject(m.sort) && ("reverse" in m.sort || "limit" in m.sort))) continue;
@@ -70,13 +84,13 @@ export const withOrders = (spec: Spec, domains: Partial<Record<Channel, unknown[
 
 /**
  * The spec with the domains of its ordered axes, at any depth of hconcat and vconcat. `values` reads the values of a
- * part in the order of its rows.
+ * part in the order of its rows. Bars without a sort keep the order of data whose SQL orders its rows (`isOrdered`).
  */
-export const orderAxes = async (spec: Spec, values: (part: OrderPart) => Promise<unknown[]>): Promise<Spec> => {
+export const orderAxes = async (spec: Spec, values: (part: OrderPart) => Promise<unknown[]>, isOrdered?: (from: string) => boolean): Promise<Spec> => {
   for (const key of ["hconcat", "vconcat"] as const)
     if (Array.isArray(spec[key]))
-      return { ...spec, [key]: await Promise.all((spec[key] as unknown[]).map((s) => (isObject(s) ? orderAxes(s, values) : s))) };
-  const axes = Object.entries(orderedAxes(spec)) as [Channel, OrderPart[]][];
+      return { ...spec, [key]: await Promise.all((spec[key] as unknown[]).map((s) => (isObject(s) ? orderAxes(s, values, isOrdered) : s))) };
+  const axes = Object.entries(orderedAxes(spec, isOrdered)) as [Channel, OrderPart[]][];
   if (axes.length === 0) return spec;
   const domains = await Promise.all(axes.map(async ([ch, parts]) => [ch, orderedValues(await Promise.all(parts.map(values)))] as const));
   // Only names make a band of categories. A domain of numbers or dates would bend a continuous scale at each value.
