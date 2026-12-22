@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { afterAll, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { renderDoc } from "./doc.js";
 import { withLook } from "./theme.js";
 
-// jsdom has no SVG text measurement. Plot measures a tip after a pointer event.
+// jsdom has no SVG text measurement. Plot measures a tip in a frame after a pointer event, which can come after the
+// last test, so this stays for the whole file.
 Object.defineProperty(SVGElement.prototype, "getBBox", { configurable: true, value: () => new DOMRect(0, 0, 120, 40) });
-afterAll(() => { Reflect.deleteProperty(SVGElement.prototype, "getBBox"); });
 
 type Spec = Record<string, unknown>;
 
