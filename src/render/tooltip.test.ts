@@ -22,3 +22,9 @@ it("stands above the point, and moves to a side where it covers less of what is 
   const above = { left: 190, top: 140, width: 20, height: 20 };
   expect([at([]), at([above]), at([above, { left: 220, top: 140, width: 40, height: 20 }]), at([], 20)]).toEqual(["above", "above-right", "above-left", "right"]);
 });
+
+it("stays on its side while the pointer moves, until that side would cover a number", () => {
+  const room = { left: 0, top: 0, width: 400, height: 400 };
+  const from = (written: Parameters<typeof placeTooltip>[3]) => placeTooltip({ x: 200, y: 200 }, { width: 100, height: 60 }, room, written, { last: "right" }).side;
+  expect([from([]), from([{ left: 230, top: 190, width: 10, height: 10 }]), from([{ left: 230, top: 180, width: 40, height: 20 }])]).toEqual(["right", "right", "above-left"]);
+});

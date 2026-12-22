@@ -53,7 +53,7 @@ export const mapTooltip = (map: MaplibreMap, MapPopup: typeof Popup, tone: Tone 
     const frame = map.getContainer().getBoundingClientRect();
     const point = map.project(place);
     const legends = [...map.getContainer().querySelectorAll(".queria-legend")].map((l) => l.getBoundingClientRect());
-    const { side } = placeTooltip({ x: frame.left + point.x, y: frame.top + point.y }, el.getBoundingClientRect(), frame, legends, 10);
+    const { side } = placeTooltip({ x: frame.left + point.x, y: frame.top + point.y }, el.getBoundingClientRect(), frame, legends, { gap: 10 });
     popup.options.anchor = ANCHORS[side];
     popup.setLngLat(place);
   };
