@@ -116,7 +116,7 @@ export function unstickTips(el: Element): void {
   el.addEventListener(
     "pointerdown",
     (e) => {
-      if (e instanceof PointerEvent && e.pointerType === "mouse" && e.target instanceof SVGElement) Object.defineProperty(e, "pointerType", { value: "" });
+      if ((e as PointerEvent).pointerType === "mouse" && e.target instanceof SVGElement) Object.defineProperty(e, "pointerType", { value: "" });
     },
     { capture: true },
   );

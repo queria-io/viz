@@ -816,6 +816,8 @@ export const addMapLayers = async (
   // Escape hides the hover, without moving the pointer.
   const escape = (e: KeyboardEvent) => e.key === "Escape" && popup.remove();
   document.addEventListener("keydown", escape);
+  // A map removed without remove() (a document that is finalized) lets go of the listener too.
+  map.once("remove", () => document.removeEventListener("keydown", escape));
   const ids = [...hovers.keys()];
   // The text of the topmost feature of each layer under the point. A row drawn by several map layers (a line and
   // its arrowhead) gives the same text once.

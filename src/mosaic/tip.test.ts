@@ -87,3 +87,29 @@ it("retains the total of each segment in a stacked bar", async () => {
   const mark = { mark: "barY", x: "k", y: "n", data, fill: "kind" };
   expect(await hover(mark, { yLabel: "Sales (USD)" })).toContain("Sales (USD) 50");
 });
+
+it("does not keep a tip after a mouse click: the tip follows the pointer", async () => {
+  const el = document.createElement("div");
+  const spec = { width: 480, height: 240, plot: [{ mark: "dot", data: [{ a: 1, b: 2 }], x: "a", y: "b" }] };
+  const doc = await renderDoc(el, { blocks: [{ type: "spec", id: "chart", spec }] }, { locale: "ja" });
+  try {
+    await doc.settled();
+    const svg = el.querySelector("svg");
+    const point = svg?.querySelector("circle");
+    if (!svg || !point) throw Error(el.textContent ?? "Missing mark");
+    const [clientX, clientY] = [Number(point.getAttribute("cx")), Number(point.getAttribute("cy"))];
+    const tipText = () => svg.querySelector('[aria-label="tip"]')?.textContent ?? "";
+    svg.dispatchEvent(new MouseEvent("pointermove", { clientX, clientY }));
+    await new Promise(requestAnimationFrame);
+    expect(tipText()).not.toBe("");
+    // jsdom has no PointerEvent: a mouse's pointerdown is a MouseEvent with its type.
+    const down = new MouseEvent("pointerdown", { clientX, clientY, bubbles: true });
+    Object.defineProperty(down, "pointerType", { value: "mouse", configurable: true });
+    point.dispatchEvent(down);
+    svg.dispatchEvent(new MouseEvent("pointermove", { clientX: clientX + 400, clientY: clientY + 400 }));
+    await new Promise(requestAnimationFrame);
+    expect(tipText()).toBe("");
+  } finally {
+    doc.finalize();
+  }
+});
