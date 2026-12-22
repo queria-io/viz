@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { gridRows, meshOf, withTransform } from "./points.js";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { describe, expect, it, vi } from "vitest";
+import { DeckPoints, gridRows, meshOf, withTransform } from "./points.js";
 
 it("the grid uses the 1st, 2nd and 3rd level of the grid square codes as the map zooms in", () => {
   expect(meshOf(4)).toEqual([2 / 3, 1]);
@@ -36,4 +37,18 @@ describe("withTransform", () => {
     withTransform(map);
     expect(map.transform.height).toBe(300);
   });
+});
+
+it("a pixel is picked once until the map draws another frame", () => {
+  const onRender: (() => void)[] = [];
+  const map = { on: (_: string, f: () => void) => onRender.push(f) } as unknown as MapLibreMap;
+  const points = new DeckPoints(map, "a");
+  const pickObject = vi.fn(() => ({ index: 3 }));
+  Reflect.set(points, "current", { pickObject });
+  expect([points.pickIndex({ x: 1, y: 2 }), points.pickIndex({ x: 1, y: 2 })]).toEqual([3, 3]);
+  expect(pickObject).toHaveBeenCalledTimes(1);
+  onRender.forEach((f) => f());
+  points.pickIndex({ x: 1, y: 2 });
+  points.pickIndex({ x: 1, y: 3 });
+  expect(pickObject).toHaveBeenCalledTimes(3);
 });

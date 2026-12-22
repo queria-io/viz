@@ -1,8 +1,9 @@
 // Many points on a map. deck.gl draws "dot" marks from the Arrow columns as typed arrays, and "grid" marks count the
 // points in the squares of Japan's grid square codes (地域メッシュ) in DuckDB. deck.gl is loaded on first use.
 import type { IControl, Map as MapLibreMap } from "maplibre-gl";
-import { colorScale, type AddedMapLayer, type MapLayer } from "./layers.js";
+import { colorScale, loadMaplibre, type AddedMapLayer, type MapLayer } from "./layers.js";
 import type { Tone } from "./tone.js";
+import { mapTooltip } from "./tooltip.js";
 import { type MapColors, mapColors, PALETTES } from "./palette.js";
 
 /** A result of Mosaic's coordinator, read by its columns */
@@ -54,7 +55,6 @@ type Shared = {
   overlay: Promise<Overlay>;
   /** The layers by id, in the order they were first drawn; null for a layer cleared */
   layers: Map<string, unknown>;
-  tooltips: Map<string, (i: number) => string | null>;
 };
 
 const shared = new WeakMap<MapLibreMap, Shared>();
@@ -82,16 +82,21 @@ export const withTransform = (map: object): void => {
 export class DeckPoints {
   private current: Overlay | null = null;
   private positions = new Float64Array();
+  /** Takes the text of the points out of the map's tooltip */
+  private forget: (() => void) | undefined;
+  /** The latest pick, until the map draws another frame: the tooltip and the toggles ask for the same pixel */
+  private picked: { x: number; y: number; index: number | null } | null = null;
 
   constructor(
     readonly map: MapLibreMap,
     readonly id: string,
-  ) {}
+  ) {
+    map.on("render", () => (this.picked = null));
+  }
 
   private shared(): Shared {
     const found = shared.get(this.map);
     if (found) return found;
-    const tooltips = new Map<string, (i: number) => string | null>();
     const overlay = import("@deck.gl/mapbox").then(({ MapboxOverlay }) => {
       withTransform(this.map);
       const o = new MapboxOverlay({
@@ -99,15 +104,11 @@ export class DeckPoints {
         layers: [],
         // deck.gl shares the map's canvas and sets its cursor on every frame: keep the one the map's toggles set.
         getCursor: () => this.map.getCanvas().style.cursor,
-        getTooltip: ({ index, layer }: { index: number; layer?: { id: string } | null }) => {
-          const text = index >= 0 && layer ? (tooltips.get(layer.id)?.(index) ?? null) : null;
-          return text ? { text } : null;
-        },
       });
       this.map.addControl(o as unknown as IControl);
       return o as unknown as Overlay;
     });
-    const made: Shared = { overlay, layers: new Map(), tooltips };
+    const made: Shared = { overlay, layers: new Map() };
     shared.set(this.map, made);
     return made;
   }
@@ -118,7 +119,7 @@ export class DeckPoints {
 
   async draw(table: ArrowTable, layer: DotLayer, { index = 0, locale, tone, colors = mapColors(tone) }: { index?: number; locale?: string; tone?: Tone; colors?: MapColors }): Promise<{ layers: AddedMapLayer[]; remove: () => void }> {
     const s = this.shared();
-    const [overlay, { ScatterplotLayer }] = await Promise.all([s.overlay, import("@deck.gl/layers")]);
+    const [overlay, { ScatterplotLayer }, { Popup }] = await Promise.all([s.overlay, import("@deck.gl/layers"), loadMaplibre()]);
     this.current = overlay;
     const n = table.numRows;
     const [lng, lat] = [table.getChild(layer.longitude)?.toArray() ?? [], table.getChild(layer.latitude)?.toArray() ?? []];
@@ -139,7 +140,7 @@ export class DeckPoints {
     const plain = rgba(fixed, layer.opacity ?? 0.9);
     for (let i = 0; i < n; i++) fill.set(layer.color ? (colorOf.get(values[i]) ?? plain) : plain, i * 4);
     const shown = [layer.label, ...(layer.popup ?? [])].filter((c): c is string => typeof c === "string").map((c) => [c, table.getChild(c)] as const);
-    s.tooltips.set(this.id, (i) => shown.map(([c, col]) => (c === layer.label ? String(col?.at(i) ?? "") : `${c}: ${String(col?.at(i) ?? "")}`)).join("\n") || null);
+    const textOf = (i: number): string => shown.map(([c, col]) => (c === layer.label ? String(col?.at(i) ?? "") : `${c}: ${String(col?.at(i) ?? "")}`)).join("\n");
     this.positions = positions;
     s.layers.set(
       this.id,
@@ -154,6 +155,12 @@ export class DeckPoints {
       }),
     );
     overlay.setProps({ layers: DeckPoints.layersOf(s) });
+    // Shown in the map's one tooltip, as the text of the layers MapLibre draws.
+    this.forget?.();
+    this.forget = shown.length === 0 ? undefined : mapTooltip(this.map, Popup, tone).add((point) => {
+      const i = this.pickIndex(point);
+      return i === null ? [] : [textOf(i)].filter(Boolean);
+    });
     const legend = scaled.legend && { ...scaled.legend, column: layer.color ?? "" };
     const entry: AddedMapLayer = { id: this.id, name: layer.name, kind: "point", color: fixed, legend: layer.legend === false ? null : legend, error: null };
     return { layers: [entry], remove: () => this.clear() };
@@ -164,7 +171,8 @@ export class DeckPoints {
     if (!s?.layers.has(this.id)) return;
     // The entry stays, so that the layer keeps its place among the others when it is drawn again.
     s.layers.set(this.id, null);
-    s.tooltips.delete(this.id);
+    this.forget?.();
+    this.forget = undefined;
     void s.overlay.then((o) => o.setProps({ layers: DeckPoints.layersOf(s) }));
   }
 
@@ -176,6 +184,8 @@ export class DeckPoints {
 
   /** The row index of the point under the pixel, if any */
   pickIndex(point: { x: number; y: number }): number | null {
-    return this.current?.pickObject({ ...point, radius: 4, layerIds: [this.id] })?.index ?? null;
+    const { x, y } = point;
+    if (this.picked?.x !== x || this.picked.y !== y) this.picked = { x, y, index: this.current?.pickObject({ x, y, radius: 4, layerIds: [this.id] })?.index ?? null };
+    return this.picked.index;
   }
 }
