@@ -22,8 +22,8 @@ export const sizeOf = (svg: string): [number, number] => {
   return [n("width"), n("height")];
 };
 
-/** The chart with a line of sources and the logo under it, on the page color. `locale` sets the word before the sources. */
-export const withFooter = (chart: string, datasets: readonly Dataset[], tone: Tone, font: string, locale?: string): string => {
+/** The chart with a line of sources and the logo under it, on the background, by default the page's. `locale` sets the word before the sources. */
+export const withFooter = (chart: string, datasets: readonly Dataset[], tone: Tone, font: string, { locale, background = BACKGROUND[tone] }: { locale?: string; background?: string } = {}): string => {
   const [w, h] = sizeOf(chart);
   const { fg, muted } = TONES[tone];
   const [logoW, logoH] = [Math.round((SIZE + 3) * 4.17), SIZE + 3];
@@ -34,7 +34,7 @@ export const withFooter = (chart: string, datasets: readonly Dataset[], tone: To
   const y = h + FOOTER / 2;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h + FOOTER}" viewBox="0 0 ${w} ${h + FOOTER}">` +
-    `<rect width="100%" height="100%" fill="${BACKGROUND[tone]}"/>${chart}` +
+    `<rect width="100%" height="100%" fill="${background}"/>${chart}` +
     `<text x="${PADDING}" y="${y}" dominant-baseline="central" font-family="${esc(font)}" font-size="${SIZE}" fill="${muted}"${fit}>${esc(text)}</text>` +
     logo.replace("<svg ", `<svg x="${w - PADDING - logoW}" y="${y - logoH / 2}" width="${logoW}" height="${logoH}" color="${fg}" `) +
     "</svg>"

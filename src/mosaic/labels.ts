@@ -2,7 +2,7 @@
 // They are drawn with the mark itself, from the rows it draws: no query, scale or other mark changes. A plot that has
 // text of its own, or several bar or line marks, says what it labels: Queria adds nothing. `"labels": false` on the
 // mark turns them off.
-import { ROLES, type Tone } from "../render/look.js";
+import type { Roles } from "../render/themes.js";
 
 type Spec = Record<string, unknown>;
 type Channel = { value?: ArrayLike<unknown> };
@@ -12,7 +12,7 @@ type Next = (index: ArrayLike<number>, scales: unknown, values: Values, dimensio
 type Render = (...args: [...Parameters<Next>, Next]) => SVGGElement;
 type Label = { x: number; y: number; text: string; anchor: "start" | "middle" | "end"; fill: string };
 
-export type LabelOptions = { tone: Tone; format: (v: unknown) => string };
+export type LabelOptions = { roles: Roles; format: (v: unknown) => string };
 
 const SIZE = 12;
 const GAP = 5;
@@ -65,7 +65,7 @@ const numberAt = (channel: Channel | undefined, i: number): number | undefined =
 };
 
 /** The labels of bars: past the end of the bar or, for bars in parts, in the middle of each part that has room. */
-const barLabels = (group: SVGGElement, index: ArrayLike<number>, values: Values, size: Dimensions, across: boolean, { tone, format }: LabelOptions): Label[] => {
+const barLabels = (group: SVGGElement, index: ArrayLike<number>, values: Values, size: Dimensions, across: boolean, { roles, format }: LabelOptions): Label[] => {
   const rects = [...group.querySelectorAll("rect")];
   if (rects.length !== index.length || rects.length === 0 || rects.length > MANY_BARS) return [];
   const [from, to] = across ? (["x1", "x2"] as const) : (["y1", "y2"] as const);
@@ -84,7 +84,7 @@ const barLabels = (group: SVGGElement, index: ArrayLike<number>, values: Values,
   if (inParts) return shown.filter((b) => b.w >= b.need + GAP && b.h >= THIN).map((b) => middle(b, b.ink));
   // One bar each: all of them have a label or none has.
   if (bars.some((b) => (across ? b.h < THIN : b.w < b.need - GAP))) return [];
-  const { ink } = ROLES[tone];
+  const { ink } = roles;
   const labels = shown.flatMap((b): Label[] => {
     const negative = (b.value ?? 0) < 0;
     if (across) {
@@ -123,7 +123,7 @@ const lineEnds = (group: SVGGElement, index: ArrayLike<number>, values: Values, 
 };
 
 /** The labels at the ends of lines: above the point, or below it when another label is there. */
-const endLabels = (ends: readonly End[], size: Dimensions, tone: Tone): Label[] => {
+const endLabels = (ends: readonly End[], size: Dimensions, { ink, card }: Roles): Label[] => {
   const taken: number[] = [];
   return [...ends]
     .sort((a, b) => a.y - b.y)
@@ -131,11 +131,11 @@ const endLabels = (ends: readonly End[], size: Dimensions, tone: Tone): Label[] 
       const y = [e.y - SIZE, e.y + SIZE + 2].find((at) => at >= SIZE / 2 && taken.every((t) => Math.abs(t - at) >= SIZE + 2));
       if (y === undefined) return [];
       taken.push(y);
-      return [{ x: Math.min(e.x + widthOf(e.text) / 2, size.width - 2), y, text: e.text, anchor: "end", fill: ROLES[tone].ink }];
+      return [{ x: Math.min(e.x + widthOf(e.text) / 2, size.width - 2), y, text: e.text, anchor: "end", fill: ink }];
     });
 };
 
-const draw = (group: SVGGElement, labels: readonly Label[], ends: readonly End[], tone: Tone): void => {
+const draw = (group: SVGGElement, labels: readonly Label[], ends: readonly End[], { ink, card }: Roles): void => {
   if (labels.length + ends.length === 0) return;
   const make = (name: string, attributes: Record<string, string | number>): SVGElement => {
     const el = group.ownerDocument.createElementNS("http://www.w3.org/2000/svg", name);
@@ -147,7 +147,7 @@ const draw = (group: SVGGElement, labels: readonly Label[], ends: readonly End[]
     ...ends.map((e) => make("circle", { cx: e.x, cy: e.y, r: 3.5, fill: e.color })),
     ...labels.map(({ x, y, text, anchor, fill }) => {
       // An outline in the page's color keeps a label apart from the line it is next to.
-      const outline: Record<string, string | number> = ends.length > 0 ? { stroke: ROLES[tone].card, "stroke-width": 3, "stroke-linejoin": "round", "paint-order": "stroke" } : {};
+      const outline: Record<string, string | number> = ends.length > 0 ? { stroke: card, "stroke-width": 3, "stroke-linejoin": "round", "paint-order": "stroke" } : {};
       const el = make("text", { x, y, dy: "0.35em", "text-anchor": anchor, fill, ...outline });
       el.textContent = text;
       return el;
@@ -162,8 +162,8 @@ export const labelRender =
   (index, scales, values, dimensions, context, next) => {
     const group = next(index, scales, values, dimensions, context);
     const ends = mark.mark === "lineY" ? lineEnds(group, index, values, options) : [];
-    const labels = mark.mark === "lineY" ? endLabels(ends, dimensions, options.tone) : barLabels(group, index, values, dimensions, mark.mark === "barX", options);
+    const labels = mark.mark === "lineY" ? endLabels(ends, dimensions, options.roles) : barLabels(group, index, values, dimensions, mark.mark === "barX", options);
     // Mosaic finds the rows of a mark by its place in the figure, right after Plot has drawn it: the labels come after.
-    queueMicrotask(() => draw(group, labels, ends, options.tone));
+    queueMicrotask(() => draw(group, labels, ends, options.roles));
     return group;
   };

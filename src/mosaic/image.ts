@@ -2,6 +2,7 @@
 // plot's SVG on a solid background, with the sources under it.
 import type { Dataset } from "../client.js";
 import { TONES, type Tone } from "../render/look.js";
+import { themeOf } from "../render/themes.js";
 import { BACKGROUND, PADDING, sizeOf, svgPng, withFooter } from "../render/export.js";
 import { renderSpec, type RenderDocOptions } from "./doc.js";
 import { esc } from "../render/escape.js";
@@ -9,7 +10,7 @@ import { inspectLabels, type LabelReport } from "./inspect.js";
 import { plotImage } from "./plot-image.js";
 import { mapSvg } from "../mosaic-map/image.js";
 
-export type SpecImageOptions = Pick<RenderDocOptions, "connection" | "recorded" | "connector" | "locale"> & {
+export type SpecImageOptions = Pick<RenderDocOptions, "connection" | "recorded" | "connector" | "locale" | "defaultTheme"> & {
   /** Width and height of the plot in CSS pixels, padding and sources line left out. 552 × 231 by default, which with them makes a 600 × 315 card. */
   width?: number;
   height?: number;
@@ -62,18 +63,19 @@ export function inspectSpec(spec: Record<string, unknown>, options: Omit<SpecIma
 export const specSvg = async (spec: Record<string, unknown>, { sources = [], ...options }: SpecImageOptions = {}): Promise<string> =>
   withFigure(spec, options, async (el) => {
     const { theme = "light", font = "system-ui, sans-serif" } = options;
+    const background = themeOf(spec.theme ?? options.defaultTheme, theme).paper ?? BACKGROUND[theme];
     const mapEl = Array.isArray(spec.map) ? el.querySelector<HTMLElement>(".queria-map") : null;
     const drawn = mapEl ? await mapSvg(mapEl) : null;
     if (drawn !== null) {
       const [w, h] = sizeOf(drawn).map((n) => n + PADDING * 2);
-      const svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="${BACKGROUND[theme]}"/>${drawn.replace("<svg ", `<svg x="${PADDING}" y="${PADDING}" `)}</svg>`;
-      return sources.length > 0 ? withFooter(svg, sources, theme, font, options.locale) : svg;
+      const svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="${background}"/>${drawn.replace("<svg ", `<svg x="${PADDING}" y="${PADDING}" `)}</svg>`;
+      return sources.length > 0 ? withFooter(svg, sources, theme, font, { locale: options.locale, background }) : svg;
     }
     const plot = plotImage(el);
     const w = plot.width + PADDING * 2;
     const h = plot.height + PADDING * 2;
-    const svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" color="${TONES[theme].fg}" font-family="${esc(font)}"><rect width="100%" height="100%" fill="${BACKGROUND[theme]}"/>${plot.draw(PADDING, PADDING)}</svg>`;
-    return sources.length > 0 ? withFooter(svg, sources, theme, font, options.locale) : svg;
+    const svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" color="${TONES[theme].fg}" font-family="${esc(font)}"><rect width="100%" height="100%" fill="${background}"/>${plot.draw(PADDING, PADDING)}</svg>`;
+    return sources.length > 0 ? withFooter(svg, sources, theme, font, { locale: options.locale, background }) : svg;
   });
 
 /** Draw a spec as a PNG image, as specSvg does, at `scale` times its size (2 by default). Browsers only. */

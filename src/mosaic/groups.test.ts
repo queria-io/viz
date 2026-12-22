@@ -1,23 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { GROUPS } from "../render/look.js";
+import { themeOf } from "../render/themes.js";
 import { groupColors, groupedColors, mirroredAmounts } from "./groups.js";
 
 const bar = { mark: "barX", data: { from: "t" }, x: "n", y: "age", fill: "sex" };
 
 describe("groupColors", () => {
   it("gives names colors of their own, and steps of one thing light to dark", () => {
-    expect(groupColors(["渋谷区", "港区"], "light")).toEqual([...GROUPS.light]);
-    expect(groupColors(["0〜14歳", "15〜64歳", "65歳以上"], "light")).toEqual(["#c5d7fb", "#3460fb", "#0017c1"]);
+    expect(groupColors(["渋谷区", "港区"], themeOf(undefined, "light"))).toEqual([...GROUPS.light]);
+    expect(groupColors(["0〜14歳", "15〜64歳", "65歳以上"], themeOf(undefined, "light"))).toEqual(["#c5d7fb", "#3460fb", "#0017c1"]);
   });
   it("leaves numbers, and more names than there are colors, to the scale", () => {
-    expect(groupColors([1, 2], "light")).toBeUndefined();
-    expect(groupColors([..."abcdefgh"], "light")).toBeUndefined();
+    expect(groupColors([1, 2], themeOf(undefined, "light"))).toBeUndefined();
+    expect(groupColors([..."abcdefgh"], themeOf(undefined, "light"))).toBeUndefined();
   });
   it("keeps a spec whose names cannot be read, or that sets its colors", async () => {
     const own = { plot: [bar], colorRange: ["red", "blue"] };
-    expect(await groupedColors(own, "light", async () => ["a"])).toBe(own);
+    expect(await groupedColors(own, themeOf(undefined, "light"), async () => ["a"])).toBe(own);
     const spec = { plot: [bar] };
-    expect(await groupedColors(spec, "light", () => Promise.reject(new Error("no answer")))).toBe(spec);
+    expect(await groupedColors(spec, themeOf(undefined, "light"), () => Promise.reject(new Error("no answer")))).toBe(spec);
   });
 });
 

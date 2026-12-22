@@ -24,6 +24,10 @@
       "types": "./dist/mosaic/value.d.ts",
       "default": "./dist/mosaic/value.js"
     },
+    "./themes": {
+      "types": "./dist/render/themes.d.ts",
+      "default": "./dist/render/themes.js"
+    },
     "./mosaic-map": {
       "types": "./dist/mosaic-map/index.d.ts",
       "default": "./dist/mosaic-map/index.js"

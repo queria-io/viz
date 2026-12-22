@@ -21,6 +21,20 @@ export const DIVERGING = ["#b2182b", "#ef8a62", "#fddbc7", "#f7f7f7", "#d1e5f0",
 export const LINE_RAMP = ["#c4c4cc", "#a1a1aa", "#41b6c4", "#2c7fb8", "#253494"] as const;
 /** Colors of map layers without a color column, in order, so that layers drawn together tell apart. */
 export const LAYER_COLORS = [BASE, "#db2777", "#0891b2", "#65a30d"] as const;
+/** The colors of a map's layers, in place of the constants above */
+export type MapColors = {
+  /** Colors of categories, in order */
+  series: readonly string[];
+  /** Colors of layers without a color column, in order */
+  layers: readonly string[];
+  /** Colors of numbers, from few to many */
+  ramp: readonly string[];
+  /** Colors of lines by numbers */
+  lines: readonly string[];
+};
+/** The colors of a map that is given none */
+export const mapColors = (tone?: "light" | "dark"): MapColors => ({ series: SERIES, layers: LAYER_COLORS, ramp: tone === "dark" ? RAMP_DARK : RAMP, lines: LINE_RAMP });
+
 /** Named ramps for maps, light to dark. A layer without a color column takes the dark end. */
 export const PALETTES = {
   blues: ["#93c5fd", "#1e3a8a"],

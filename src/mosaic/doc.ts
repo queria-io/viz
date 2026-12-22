@@ -2,6 +2,7 @@
 import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
 import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
+import { isTheme, type Theme, themeOf, type ThemeSetting } from "../render/themes.js";
 import { bytesOf, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, type Recorded } from "./connector.js";
 import type { ComputeData, ComputeFn } from "./compute.js";
 import type { SearchFn } from "../mosaic-map/map.js";
@@ -32,6 +33,8 @@ export type Doc = {
   version?: 3;
   title?: string;
   description?: string;
+  /** The colors of its charts and maps: a theme by name, or `{ color: "#0b6e4f" }` to make one from a color */
+  theme?: ThemeSetting;
   /** flow: blocks in reading order; grid: on 12 columns by `place` */
   layout?: "flow" | "grid";
   tabs?: { id: string; title: string }[];
@@ -55,6 +58,8 @@ export type RenderDocOptions = {
   record?: boolean;
   /** Light or dark colors. By default, dark when the element's text is light. */
   theme?: Tone;
+  /** The theme of documents that name none, such as the one of the organization the page belongs to. */
+  defaultTheme?: ThemeSetting;
   /** The language of numbers. By default the page's `lang`. */
   locale?: string;
   /**
@@ -98,14 +103,16 @@ const PAD = { y: 12, x: 16 };
 /** Whether a block of the grid layout is drawn on a card: figures and numbers are, while text and inputs that filter are not */
 const isCard = (block: DocBlock): boolean => block.type === "image" || (block.type === "spec" && !["menu", "search", "slider"].includes(String(block.spec.input)));
 
-// The page can set --queria-card, --queria-card-border and --queria-tab-accent to its own colors.
+// The page can set --queria-card, --queria-card-border and --queria-tab-accent to its own colors. A theme that has
+// colors of its own for them sets --queria-theme-card and --queria-theme-control on the document.
 const styleOf = (tone: Tone): string => {
   const { fg, muted, accent } = TONES[tone];
   const { card } = ROLES[tone];
   const [line, field, credit] = tone === "dark" ? ["#3d3d44", "#35353b", "rgba(23,23,23,.85)"] : ["#e4e4e8", "#ffffff", "rgba(255,255,255,.9)"];
   const border = `var(--queria-card-border,${line})`;
+  const control = `var(--queria-theme-control,var(--queria-tab-accent,${accent}))`;
   return `
-.queria-doc.queria-${tone} .queria-card{box-sizing:border-box;padding:${PAD.y - 1}px ${PAD.x - 1}px;border:1px solid ${border};border-radius:10px;background:var(--queria-card,${card})}
+.queria-doc.queria-${tone} .queria-card{box-sizing:border-box;padding:${PAD.y - 1}px ${PAD.x - 1}px;border:1px solid ${border};border-radius:10px;background:var(--queria-theme-card,var(--queria-card,${card}))}
 .queria-doc.queria-${tone} .queria-block-description{margin:-4px 0 8px;font-size:13px;line-height:1.5;color:${muted}}
 .queria-doc.queria-${tone} .queria-block-description b{color:${fg};font-weight:600}
 .queria-doc.queria-${tone} .queria-card .queria-map{border-radius:6px;overflow:hidden}
@@ -115,11 +122,11 @@ ${tone === "dark" ? ".queria-doc.queria-dark .maplibregl-ctrl-attrib-button{filt
 .queria-doc.queria-${tone} .queria-tabs{display:flex;gap:4px;border-bottom:1px solid ${border}}
 .queria-doc.queria-${tone} .queria-tabs button{margin-bottom:-1px;padding:8px 14px;border:0;border-bottom:2px solid transparent;background:none;color:${muted};font:inherit;font-size:15px;cursor:pointer}
 .queria-doc.queria-${tone} .queria-tabs button:hover{color:${fg}}
-.queria-doc.queria-${tone} .queria-tabs button[aria-selected=true]{border-bottom-color:var(--queria-tab-accent,${accent});color:${fg};font-weight:600}
+.queria-doc.queria-${tone} .queria-tabs button[aria-selected=true]{border-bottom-color:${control};color:${fg};font-weight:600}
 .queria-doc.queria-${tone} .input{color-scheme:${tone};font-size:14px}
 .queria-doc.queria-${tone} .input label{margin-right:10px;color:${muted}}
 .queria-doc.queria-${tone} .input select,.queria-doc.queria-${tone} .input input[type=text]{height:34px;padding:0 10px;border:1px solid ${border};border-radius:8px;background:${field};color:${fg};font:inherit}
-.queria-doc.queria-${tone} .input input[type=range]{width:min(260px,50%);margin:0 10px 0 0;vertical-align:middle;accent-color:var(--queria-tab-accent,${accent})}
+.queria-doc.queria-${tone} .input input[type=range]{width:min(260px,50%);margin:0 10px 0 0;vertical-align:middle;accent-color:${control}}
 .queria-doc-grid.queria-${tone} .queria-block:not(.queria-card) .input{display:flex;align-items:center;min-height:${ROW_HEIGHT}px}`;
 };
 
@@ -238,9 +245,11 @@ const tabOf = (doc: Doc, block: DocBlock): string | undefined => (doc.tabs?.leng
  * Lay out the blocks: in reading order (flow) or on 12 columns (grid). Tabs show the blocks of one tab at a time, and
  * `onShow` is called when a tab is shown.
  */
-const layout = (el: HTMLElement, doc: Doc, tone: Tone, text: RenderDocOptions["text"], onShow: (tab: string) => void) => {
+const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, text: RenderDocOptions["text"], onShow: (tab: string) => void) => {
   const grid = doc.layout === "grid";
   const root = div("display:flex;flex-direction:column;gap:16px", `queria-doc queria-doc-${grid ? "grid" : "flow"} queria-${tone}`);
+  if (paper) root.style.setProperty("--queria-theme-card", paper);
+  if (control) root.style.setProperty("--queria-theme-control", control);
   addStyles(el, tone);
   el.replaceChildren(root);
   const frames = doc.blocks.map((b) => ({ block: b, ...frame(b, text, grid && isCard(b)) }));
@@ -302,9 +311,12 @@ const noConnector = {
 export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
   const style = getComputedStyle(el);
   const tone = options.theme ?? toneOf(style.color);
+  const setting = doc.theme ?? options.defaultTheme;
+  if (setting !== undefined && !isTheme(setting)) options.onError?.(new Error(`Unknown theme: ${JSON.stringify(setting)}`));
+  const theme = themeOf(isTheme(setting) ? setting : options.defaultTheme, tone);
   const font = fontOf(style.fontFamily) ?? "system-ui, sans-serif";
   const locale = options.locale ?? (el.closest("[lang]")?.getAttribute("lang") || undefined);
-  const frames = layout(el, doc, tone, options.text, (tab) => showTab(tab));
+  const frames = layout(el, doc, theme, options.text, (tab) => showTab(tab));
   const root = el.firstElementChild;
   const specs = frames.filter((f): f is typeof f & { block: { type: "spec"; spec: Spec } } => f.block.type === "spec");
   // The numbers in the text are value inputs of the same coordinator, so they change with the views.
@@ -367,6 +379,7 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
     connector,
     schema,
     tone,
+    theme,
     font,
     locale,
     cooperativeGestures: options.cooperativeGestures,
@@ -405,10 +418,10 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
 };
 
 /**
- * Draw one Mosaic spec with its own data and params, such as a result shown by an AI chat. Same as renderDoc with
+ * Draw one Mosaic spec with its own data, params and theme, such as a result shown by an AI chat. Same as renderDoc with
  * one block.
  */
 export const renderSpec = (el: HTMLElement, spec: Spec, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
-  const { data, params, meta: _meta, ...view } = spec;
-  return renderDoc(el, { data: (data ?? {}) as Doc["data"], params: (params ?? {}) as Doc["params"], blocks: [{ id: "spec", type: "spec", spec: view }] }, options);
+  const { data, params, meta: _meta, theme, ...view } = spec;
+  return renderDoc(el, { data: (data ?? {}) as Doc["data"], params: (params ?? {}) as Doc["params"], ...(theme !== undefined && { theme: theme as ThemeSetting }), blocks: [{ id: "spec", type: "spec", spec: view }] }, options);
 };

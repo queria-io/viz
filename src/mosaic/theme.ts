@@ -1,7 +1,8 @@
 // Queria's look for Mosaic specs, laid over the spec before Mosaic reads it: blue marks with their values, gray for what is
 // not highlighted, light to dark blue for amounts and red to blue around 0 for signs, the page's font, and number formats by name. Offset bar labels in dark charts get a contrast check.
-import { DIVERGING, mix, RAMP, RAMP_DARK } from "../mosaic-map/palette.js";
-import { ROLES, TONES, type Tone } from "../render/look.js";
+import { DIVERGING, mix } from "../mosaic-map/palette.js";
+import { TONES, type Tone } from "../render/look.js";
+import { type Theme, themeOf } from "../render/themes.js";
 import { tipOptions } from "./tip.js";
 import { isColor } from "./signs.js";
 import { labeledMark, labelRender } from "./labels.js";
@@ -129,7 +130,7 @@ export const jaTicks = (v: unknown, i: number, ticks: unknown[]): string => {
 
 const isObject = (v: unknown): v is Spec => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export type LookOptions = { title?: string; tone?: Tone; font?: string; locale?: string };
+export type LookOptions = { title?: string; tone?: Tone; font?: string; locale?: string; theme?: Theme };
 
 /** Formats named in the values of an object, replaced by their functions. */
 const withFormats = (o: Spec, locale?: string): Spec =>
@@ -140,10 +141,10 @@ const withFormats = (o: Spec, locale?: string): Spec =>
  * scale ("colorScale": "diverging" or "colorPivot"). Plot reads interpolate only for numbers, so categories keep
  * Plot's colors. A spec that sets its own colors keeps them.
  */
-const numberColors = (spec: Spec, tone: Tone): Spec => {
+const numberColors = (spec: Spec, { ramp }: Theme): Spec => {
   if (["colorScheme", "colorRange", "colorInterpolate"].some((k) => k in spec)) return {};
   const diverging = "colorPivot" in spec || (typeof spec.colorScale === "string" && spec.colorScale.startsWith("diverging"));
-  const stops = diverging ? DIVERGING : tone === "dark" ? RAMP_DARK : RAMP;
+  const stops = diverging ? DIVERGING : ramp;
   return { colorInterpolate: (t: number) => mix(stops, Math.min(1, Math.max(0, t))) };
 };
 
@@ -163,6 +164,20 @@ const gridOf = (spec: Spec): Spec => {
   const marks = spec.plot.flatMap((e) => (isObject(e) && typeof e.mark === "string" ? [e.mark] : []));
   if (marks.some((m) => /^(cell|raster|heatmap|contour|density$|geo|hexagon)/.test(m))) return {};
   return marks.some((m) => /^(barX|rectX|areaX|lineX|dotX)$/.test(m)) ? { xGrid: true } : { yGrid: true };
+};
+
+/**
+ * What a theme draws behind the marks: a panel, and grid lines in its color. Plot draws the grid of `yGrid: true` under
+ * every mark, where the panel would cover it, so the grid is a mark over the panel. A figure without axes, such as a
+ * sparkline, has neither.
+ */
+const groundOf = (spec: Spec, { panel, grid }: Theme): { marks: Spec[]; attributes: Spec } => {
+  if ((!panel && !grid) || spec.axis === null || (spec.xAxis === null && spec.yAxis === null)) return { marks: [], attributes: {} };
+  const lines = (["x", "y"] as const).filter((k) => (spec[`${k}Grid`] ?? spec.grid) === true);
+  return {
+    marks: [...(panel ? [{ mark: "frame", fill: panel, stroke: "none" }] : []), ...lines.map((k) => ({ mark: k === "x" ? "gridX" : "gridY", stroke: grid, strokeOpacity: 1 }))],
+    attributes: { ...("grid" in spec && { grid: false }), ...Object.fromEntries(lines.map((k) => [`${k}Grid`, false])) },
+  };
 };
 
 // Only correct fixed dark ink on offset labels outside bars. Text placed on
@@ -207,10 +222,10 @@ const axesOf = (spec: Spec, locale?: string): Spec => {
 
 /** A plot's marks and interactors in Queria's look. */
 const lookOfPlot = (plot: Spec, entries: unknown[], options: LookOptions): unknown[] => {
-  const { tone = "light", locale } = options;
+  const { tone = "light", locale, theme = themeOf(undefined, tone) } = options;
   const { fg, base } = TONES[tone];
-  const { main, quiet } = ROLES[tone];
-  // Series are blue, and gray next to marks colored by a column. A highlight grays what is not selected.
+  const { main, quiet } = theme.roles;
+  // Series have the main color, and gray next to marks colored by a column. A highlight grays what is not selected.
   const markBefore = (i: number): number => {
     for (let j = i - 1; j >= 0; j--) if (isObject(entries[j]) && typeof (entries[j] as Spec).mark === "string") return j;
     return -1;
@@ -230,7 +245,7 @@ const lookOfPlot = (plot: Spec, entries: unknown[], options: LookOptions): unkno
     const { labels: _, ...e } = entry;
     if (typeof e.mark === "string") {
       // Plot's 1.5px lines read thin at a dashboard's size
-      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: 2 } : {}), ...sortOf(e), ...orderOf(e), ...withFormats(e, locale), ...tipOf(i, e), ...(entry === labeled && { render: labelRender(e, { tone, format }) }) };
+      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: theme.lineWidth } : {}), ...sortOf(e), ...orderOf(e), ...withFormats(e, locale), ...tipOf(i, e), ...(entry === labeled && { render: labelRender(e, { roles: theme.roles, format }) }) };
       if (e.mark === "text" && !e.stroke && darkInk(e.fill) && outside(e)) return { ...mark, fill: fg };
       if (KEEP.test(e.mark) || "fill" in e || "stroke" in e) return mark;
       if (e.mark === "text") return { ...mark, fill: fg };
@@ -268,30 +283,31 @@ const colorLabel = (spec: Spec): Spec => {
 };
 
 /**
- * The colors named by role, "var(--queria-main)" or "var(--queria-main, #3460fb)", as the colors of the tone. They are
+ * The colors named by role, "var(--queria-main)" or "var(--queria-main, #3460fb)", as the colors of the theme. They are
  * written into the spec, so that images of a plot have them too. Rows given in place of a table are left as they are.
  */
-export const withRoles = (v: unknown, tone: Tone): unknown => {
+export const withRoles = (v: unknown, roles: Theme["roles"]): unknown => {
   if (typeof v === "string") {
     const role = /^var\(--queria-([a-z-]+)\s*(,.*)?\)$/.exec(v.trim())?.[1];
-    return role !== undefined && role in ROLES[tone] ? ROLES[tone][role as keyof (typeof ROLES)["light"]] : v;
+    return role !== undefined && role in roles ? roles[role as keyof typeof roles] : v;
   }
-  if (Array.isArray(v)) return v.map((x) => withRoles(x, tone));
-  return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "data" ? x : withRoles(x, tone)])) : v;
+  if (Array.isArray(v)) return v.map((x) => withRoles(x, roles));
+  return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "data" ? x : withRoles(x, roles)])) : v;
 };
 
 /**
- * The spec in Queria's look. Plots get blue marks with their values written on them, a legend for colors by a
+ * The spec in Queria's look. Plots get marks in the colors of the theme with their values written on them, a legend for colors by a
  * column, amounts in short form, the page's font and muted axes;
  * formats named by FORMATS become functions; the map component becomes the input Queria draws it with.
  */
 export const withLook = (named: Spec, options: LookOptions = {}): Spec => {
-  const { tone = "light", font = "system-ui, sans-serif", locale } = options;
-  const spec = withRoles(named, tone) as Spec;
+  const { tone = "light", font = "system-ui, sans-serif", locale, theme = themeOf(undefined, tone) } = options;
+  const spec = withRoles(named, theme.roles) as Spec;
   if (Array.isArray(spec.plot)) {
     const axes = axesOf(spec, locale);
+    const ground = groundOf({ ...gridOf(spec), ...spec }, theme);
     const style = { fontFamily: font, fontSize: "14px", color: TONES[tone].muted, background: "transparent" };
-    return { ...numberColors(spec, tone), ...colorLabel(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...axes, ...bottomMargin({ ...axes, ...spec }), ...gridOf(spec), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec, spec.plot, options)) };
+    return { ...numberColors(spec, theme), ...colorLabel(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...axes, ...bottomMargin({ ...axes, ...spec }), ...gridOf(spec), ...withFormats(spec, locale), ...ground.attributes, style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: [...ground.marks, ...withLegend(lookOfPlot(spec, spec.plot, options))] };
   }
   if (Array.isArray(spec.map)) {
     const { map, ...attributes } = spec;

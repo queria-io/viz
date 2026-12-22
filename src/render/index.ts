@@ -18,4 +18,5 @@ export {
   type MapLayerRows,
   type MapLayer,
 } from "../mosaic-map/layers.js";
-export { PALETTES, type Palette } from "../mosaic-map/palette.js";
+export { isTheme, THEME_NAMES, themeOf, type Roles, type Theme, type ThemeName, type ThemeSetting } from "./themes.js";
+export { PALETTES, type MapColors, type Palette } from "../mosaic-map/palette.js";

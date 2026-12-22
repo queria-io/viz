@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { rowsTable } from "./map.js";
+import { describe, expect, it, test } from "vitest";
+import { type MapMark, rowsTable, showsStations } from "./map.js";
 
 describe("rowsTable", () => {
   test("reads rows like a query's result", () => {
@@ -9,4 +9,13 @@ describe("rowsTable", () => {
     expect(t.getChild("b")?.at(1)).toBeUndefined();
     expect(t.toArray()).toEqual([{ a: 1, b: "x" }, { a: 2 }]);
   });
+});
+
+it("hides the stations of the base map over colored areas, unless the map has points", () => {
+  const mark = (name: string) => ({ mark: name, data: { from: "t" } }) as unknown as MapMark;
+  const [area, dot, geo] = ["area", "dot", "geo"].map(mark);
+  expect(showsStations([area])).toBe(false);
+  expect(showsStations([area, dot])).toBe(true);
+  expect(showsStations([geo])).toBe(true);
+  expect(showsStations([{ ...geo, fill: "population" } as MapMark])).toBe(false);
 });
