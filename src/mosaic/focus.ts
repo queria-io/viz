@@ -36,7 +36,7 @@ const tones = new WeakMap<HTMLElement, Tone>();
 
 /** A number written on a bar has the color that reads on that bar. On a faded one it takes the color that reads on gray. */
 const inkLabels = (plot: FocusPlot): void => {
-  const labels = [...plot.element.querySelectorAll<SVGElement>('g[aria-label="text"] text')];
+  const labels = [...plot.element.querySelectorAll<SVGElement>('g[aria-label="text"] text, g[aria-label="value label"] text')];
   const dim = [...barsOf(plot.element).filter((b) => b.style.opacity === FADED), ...grayedOf(plot)].map((b) => b.getBoundingClientRect());
   const on = labels.map((t) => {
     const { left, right, top, bottom } = t.getBoundingClientRect();
