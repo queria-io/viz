@@ -1,7 +1,8 @@
 // Plot's margins are fixed numbers, so long tick labels (large numbers, names on a band axis) are cut at the edge of
 // the figure. After a plot draws, widen the margin on the side its labels spill over and draw it once more.
 
-import { focusOnClick, markClickable } from "./focus.js";
+import type { Tone } from "../render/look.js";
+import { focusOnClick, markClickable, showWholes } from "./focus.js";
 import { widthOf } from "./labels.js";
 import { thinLabels } from "./thin.js";
 
@@ -77,11 +78,11 @@ export const showError = (el: Element, error: unknown): void => {
  * Make each plot under the element widen its margins to its labels whenever it draws. A plot that cannot draw its rows
  * (Plot throws on a channel it cannot read) shows the error in its place, instead of an empty figure.
  */
-export const fitPlots = (root: Element, onError?: (error: unknown) => void): void => {
+export const fitPlots = (root: Element, { tone = "light", onError }: { tone?: Tone; onError?: (error: unknown) => void } = {}): void => {
   root.querySelectorAll<HTMLElement & { value?: MosaicPlot }>("div.plot").forEach((el) => {
     const plot = el.value;
     if (!plot || typeof plot.render !== "function") return;
-    focusOnClick(plot);
+    focusOnClick(plot, tone);
     const draw = plot.render.bind(plot);
     const render = async (): Promise<void> => {
       try {
@@ -119,6 +120,7 @@ export const fitPlots = (root: Element, onError?: (error: unknown) => void): voi
         fit();
       }
       const svg = plot.element.querySelector("svg");
+      showWholes(plot);
       if (svg?.isConnected) thinLabels(svg);
       markClickable(plot);
     };

@@ -9,6 +9,7 @@ import type { Tone } from "./tone.js";
 import type { Palette } from "./palette.js";
 import { arrowGeometry } from "./arrow.js";
 import { DeckPoints, gridRows, meshOf, type ArrowTable, type DotLayer } from "./points.js";
+import { wholeState } from "../mosaic/whole.js";
 
 type Value = string | number | boolean | null | Record<string, unknown> | unknown[];
 
@@ -289,6 +290,8 @@ class LayerClient extends MosaicClient {
   /** The result deck.gl drew, for the values of a clicked dot */
   private points: ArrowTable | null = null;
   private deck: DeckPoints | null = null;
+  /** The last result of a whole behind a part, which draws only while a click filters the part */
+  private behind: ArrowTable | null = null;
   /** Whether the last result had no rows */
   private empty = false;
   /** Results are drawn one after another, and a result that a newer one replaces is not drawn. */
@@ -303,6 +306,14 @@ class LayerClient extends MosaicClient {
   ) {
     super(Array.isArray(mark.data) ? undefined : resolve(view.ctx, mark.data.filterBy, () => Selection.intersect()));
     this.id = `queria-map-${index}`;
+  }
+
+  /** The place among the marks the document wrote, which picks the colors. A whole has the colors of its part. */
+  get order(): number {
+    const { layers } = this.view;
+    const part = wholeState(this, layers)?.part;
+    const written = layers.filter((l) => !wholeState(l, layers));
+    return written.findIndex((l) => (part ? l.filterBy === part : l === this));
   }
 
   /** The SQL with the Params it names written in. A change of one of them queries again. */
@@ -323,6 +334,9 @@ class LayerClient extends MosaicClient {
   async prepare(): Promise<void> {
     if (!this.coordinator) return;
     const m = this.mark;
+    wholeState(this, this.view.layers)?.part.addEventListener("value", () => {
+      if (this.behind) this.queryResult(this.behind);
+    });
     const name = channelName(m.fill);
     // The colors' domain comes from the rows before any selection, which may already have a value, filters them. Marks
     // that query the rows in view read every value of the column instead.
@@ -432,13 +446,22 @@ class LayerClient extends MosaicClient {
     const map = await this.view.ready;
     const m = this.mark;
     this.added?.remove();
+    const whole = wholeState(this, this.view.layers);
+    if (whole) {
+      this.added = null;
+      this.behind = table;
+      if (!whole.filtered) return;
+    }
+    // The whole goes under its part, which may be drawn already.
+    const front = whole && this.view.layers.find((l) => l.filterBy === whole.part)?.id;
+    const under = front && map.getLayer(front) ? { fill: front, point: front } : undefined;
     this.empty = table.numRows === 0;
     if (m.mark === "dot") {
       // Dots go to deck.gl as the Arrow columns: no row objects, so hundreds of thousands draw in a fraction of a second.
       const name = channelName(m.fill);
       if (this.domain === undefined && name !== undefined && table.numRows > 0) this.domain = domainOf(Array.from(table.getChild(name)?.toArray() ?? []));
       this.deck ??= new DeckPoints(map, this.id);
-      this.added = await this.deck.draw(table, this.layer() as DotLayer, { index: this.index, locale: this.view.ctx.locale, tone: this.view.ctx.tone, colors: this.view.ctx.colors });
+      this.added = await this.deck.draw(table, this.layer() as DotLayer, { index: this.order, locale: this.view.ctx.locale, tone: this.view.ctx.tone, colors: this.view.ctx.colors });
       // Set once deck.gl draws the table: until then, a picked index is of the points drawn before.
       this.points = table;
       this.view.drawLegend();
@@ -467,7 +490,7 @@ class LayerClient extends MosaicClient {
     }
     if (m.mark === "area") this.byTile = new Map(rows.map((r) => [areaCode(m.area as AreaLevel, r[m.code as string]) ?? "", r[m.code as string]]));
     this.rows = rows;
-    this.added = await addMapLayers(map, [{ layer, rows, id: this.id, index: this.index }], { locale: this.view.ctx.locale, tone: this.view.ctx.tone, colors: this.view.ctx.colors });
+    this.added = await addMapLayers(map, [{ layer, rows, id: this.id, index: this.order }], { below: under, locale: this.view.ctx.locale, tone: this.view.ctx.tone, colors: this.view.ctx.colors });
     this.redrawn?.();
     this.view.drawLegend();
     // Areas are drawn from the boundary tiles, which have no tiles below their source's minzoom.

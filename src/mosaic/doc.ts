@@ -7,6 +7,7 @@ import { bytesOf, queriaConnector, recordingConnector, replayConnector, sameVers
 import type { ComputeData, ComputeFn } from "./compute.js";
 import type { SearchFn } from "../mosaic-map/map.js";
 import { linkDoc } from "./link.js";
+import { wholesOf } from "./whole.js";
 import type { DocApp } from "./render.js";
 import { selectedLine } from "./selected.js";
 import { fromNames, hashOf, usedData } from "./theme.js";
@@ -136,6 +137,7 @@ const styleOf = (tone: Tone): string => {
 .queria-doc.queria-${tone} .maplibregl-ctrl-attrib{background:${credit};color:${muted}}
 .queria-doc.queria-${tone} .maplibregl-ctrl-attrib a{color:inherit}
 ${tone === "dark" ? ".queria-doc.queria-dark .maplibregl-ctrl-attrib-button{filter:invert(1)}" : ""}
+.queria-doc.queria-${tone} :is(svg,[class*=-swatches],.queria-legend){-webkit-user-select:none;user-select:none;cursor:default}
 .queria-doc.queria-${tone} .queria-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid ${border}}
 .queria-doc.queria-${tone} .queria-tabs button{white-space:nowrap;margin-bottom:-1px;padding:8px 14px;border:0;border-bottom:2px solid transparent;background:none;color:${muted};font:inherit;font-size:15px;cursor:pointer}
 .queria-doc.queria-${tone} .queria-tabs button:hover{color:${fg}}
@@ -422,7 +424,9 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   const recorder = options.record ? recordingConnector(base) : undefined;
   const connector = recorder ?? base;
   const { startDoc } = await import("./render.js");
-  const drawn = startDoc(data, doc.params ?? {}, {
+  const wholes = wholesOf(doc.blocks, links, doc.params);
+  const drawn = startDoc(data, wholes.params, {
+    behind: wholes.behind,
     connector,
     schema,
     tone,

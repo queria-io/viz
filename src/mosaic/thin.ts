@@ -41,7 +41,7 @@ const GROUPS = '[aria-label="text"], [aria-label="x-axis tick label"]';
 export const thinLabels = (svg: SVGSVGElement): void => {
   const { width } = svg.getBoundingClientRect();
   if (width === 0 || width >= THIN_BELOW) return;
-  const bars = [...svg.querySelectorAll('[aria-label="bar"] rect')].map((r) => r.getBoundingClientRect());
+  const bars = [...svg.querySelectorAll('[aria-label="bar"] rect')].filter((r) => !r.closest("[data-whole]")).map((r) => r.getBoundingClientRect());
   const groups = [...svg.querySelectorAll(GROUPS)].map((g) => {
     const labels = [...g.querySelectorAll<SVGTextElement>("text")]
       .map((el) => ({ el, box: el.getBoundingClientRect() }))

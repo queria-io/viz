@@ -46,6 +46,33 @@ export const tooltipBody = (lines: readonly TooltipLine[], tone: Tone): HTMLElem
   return body;
 };
 
+type Rect = { left: number; top: number; width: number; height: number };
+export type Side = "above" | "above-right" | "above-left" | "right" | "left" | "below" | "below-right" | "below-left";
+
+const overlap = (a: Rect, b: Rect): number =>
+  Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+
+/** Where a tooltip covers the least of what is written around the point, inside `room`. Above the point when it is all the same. */
+export const placeTooltip = (at: { x: number; y: number }, { width, height }: { width: number; height: number }, room: Rect, written: readonly Rect[], gap = 14): { side: Side; left: number; top: number } => {
+  const right = room.left + room.width;
+  const bottom = room.top + room.height;
+  const centered = Math.max(room.left, Math.min(at.x - width / 2, right - width));
+  const beside = Math.max(room.top, Math.min(at.y - height / 2, bottom - height));
+  const places: { side: Side; left: number; top: number }[] = [
+    { side: "above", left: centered, top: at.y - height - gap },
+    { side: "above-right", left: at.x + gap, top: at.y - height - gap / 2 },
+    { side: "above-left", left: at.x - width - gap, top: at.y - height - gap / 2 },
+    { side: "right", left: at.x + gap, top: beside },
+    { side: "left", left: at.x - width - gap, top: beside },
+    { side: "below", left: centered, top: at.y + gap },
+    { side: "below-right", left: at.x + gap, top: at.y + gap / 2 },
+    { side: "below-left", left: at.x - width - gap, top: at.y + gap / 2 },
+  ];
+  const fits = places.filter((p) => p.left >= room.left && p.left + width <= right && p.top >= room.top && p.top + height <= bottom);
+  const covered = (p: { left: number; top: number }): number => written.reduce((sum, w) => sum + overlap({ ...p, width, height }, w), 0);
+  return fits.map((p) => ({ p, area: covered(p) })).reduce<{ p: (typeof places)[number]; area: number }>((best, c) => (c.area < best.area ? c : best), { p: fits[0] ?? places[5], area: fits[0] ? covered(fits[0]) : 0 }).p;
+};
+
 /** Whether the latest press on the element was with a finger. A click itself does not say so in every browser. */
 export const watchTouch = (el: HTMLElement): (() => boolean) => {
   let touch = false;

@@ -32,6 +32,7 @@ import { placePlotLegends } from "./legend.js";
 import { groupedColors, groupsSql, mirroredAmounts } from "./groups.js";
 import { orderAxes, orderedAxes, orderSql, ordersRows, type OrderPart } from "./order.js";
 import { colorParts, type ColorPart, rangeSql, signedColors } from "./signs.js";
+import { pairWholes, type Wholes } from "./whole.js";
 
 type Spec = Record<string, unknown>;
 
@@ -52,6 +53,8 @@ export type DrawOptions = {
   mapKey?: string;
   /** The functions data of type "compute" and the maps' search boxes name */
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
+  /** Puts the whole behind the marks of a spec that a click filters */
+  behind?: Wholes["behind"];
   /** Called before computed data first change, when the recorded answers stop matching */
   onCompute?: () => void;
   /** Called when a plot cannot draw its rows, or the data cannot be made */
@@ -218,9 +221,10 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     // Params already made are kept: Mosaic makes only the ones it has not.
     const place = async (group: readonly Target[]): Promise<void> => {
       if (group.length === 0) return;
-      const ast = parseSpec({ params: declared, vconcat: group.map((t) => t.spec) } as never, { inputs: INPUTS } as never);
+      const ast = parseSpec({ params: declared, vconcat: group.map((t) => options.behind?.(t.spec) ?? t.spec) } as never, { inputs: INPUTS } as never);
       const { element } = await astToDOM(ast, { api, params: active } as never);
-      fitPlots(element, options.onError);
+      pairWholes(active);
+      fitPlots(element, { tone: options.tone, onError: options.onError });
       placePlotLegends(element);
       if (first) dropReplaced(active, declared);
       if (first) setValues(active, values);

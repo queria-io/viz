@@ -2,7 +2,7 @@
 // values. This draws them. It only shows values: what a click selects is shown by the marks themselves. A finger does not
 // hover, so after a tap the tooltip stays until the selection is let go.
 import type { Tone } from "../render/look.js";
-import { tooltipBody, tooltipCss, tooltipLines, type TooltipLine } from "../render/tooltip.js";
+import { placeTooltip, tooltipBody, tooltipCss, tooltipLines, type TooltipLine } from "../render/tooltip.js";
 
 type Tip = { lines: TooltipLine[]; x: number; y: number; tone: Tone };
 type Tooltip = {
@@ -13,6 +13,9 @@ type Tooltip = {
   /** Forget the rows of an earlier drawing */
   clear: () => void;
 };
+
+/** What a tooltip should leave to read: the numbers, the names and the legend of the figure, and the lines above it */
+const WRITTEN = "svg text, [class*='-swatches'], .queria-block-title, .queria-block-description";
 
 const tooltips = new WeakMap<Element, Tooltip>();
 
@@ -47,13 +50,13 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
     box.style.cssText = `${tooltipCss(tip.tone)};position:absolute;z-index:10;left:0;top:0`;
     box.append(tooltipBody(tip.lines, tip.tone));
     element.append(box);
-    // Above the point and inside the window, or below it when there is no room above.
     const frame = element.getBoundingClientRect();
-    const { width, height } = box.getBoundingClientRect();
-    const left = Math.max(8, Math.min(frame.left + tip.x - width / 2, document.documentElement.clientWidth - width - 8));
-    const above = tip.y - height - 12;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const written = [...(element.closest(".queria-block") ?? element).querySelectorAll(WRITTEN)].filter((el) => !box?.contains(el)).map((el) => el.getBoundingClientRect());
+    const room = { left: 8, top: 8, width: clientWidth - 16, height: clientHeight - 16 };
+    const { left, top } = placeTooltip({ x: frame.left + tip.x, y: frame.top + tip.y }, box.getBoundingClientRect(), room, written);
     box.style.left = `${left - frame.left}px`;
-    box.style.top = `${frame.top + above < 0 ? tip.y + 16 : above}px`;
+    box.style.top = `${top - frame.top}px`;
   };
   const tooltip: Tooltip = {
     show: (key, tip) => {

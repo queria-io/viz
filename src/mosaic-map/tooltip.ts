@@ -2,10 +2,22 @@
 // A finger does not hover: a tap shows it at that place, until a second tap there, one beside the layers, or Escape.
 import type { LngLat, Map as MaplibreMap, MapMouseEvent, Point, Popup } from "maplibre-gl";
 import { type Tone } from "./tone.js";
-import { tooltipBody, tooltipCss, tooltipLines, watchTouch } from "../render/tooltip.js";
+import { placeTooltip, type Side, tooltipBody, tooltipCss, tooltipLines, watchTouch } from "../render/tooltip.js";
 
 type TextAt = (point: Point) => string[];
 type MapTooltip = { add: (textAt: TextAt) => () => void };
+
+/** The side of the popup that touches the point */
+const ANCHORS = {
+  above: "bottom",
+  "above-right": "bottom-left",
+  "above-left": "bottom-right",
+  right: "left",
+  left: "right",
+  below: "top",
+  "below-right": "top-left",
+  "below-left": "top-right",
+} as const satisfies Record<Side, string>;
 
 const tooltips = new WeakMap<MaplibreMap, MapTooltip>();
 
@@ -37,6 +49,13 @@ export const mapTooltip = (map: MaplibreMap, MapPopup: typeof Popup, tone: Tone 
     const arrow = el.querySelector<HTMLElement>(".maplibregl-popup-tip");
     if (content) content.style.cssText = tooltipCss(tone);
     if (arrow) arrow.style.display = "none";
+    // Beside the legend, not over it
+    const frame = map.getContainer().getBoundingClientRect();
+    const point = map.project(place);
+    const legends = [...map.getContainer().querySelectorAll(".queria-legend")].map((l) => l.getBoundingClientRect());
+    const { side } = placeTooltip({ x: frame.left + point.x, y: frame.top + point.y }, el.getBoundingClientRect(), frame, legends, 10);
+    popup.options.anchor = ANCHORS[side];
+    popup.setLngLat(place);
   };
   const touched = watchTouch(map.getContainer());
   // A tap also sends a mousemove, just before its click.

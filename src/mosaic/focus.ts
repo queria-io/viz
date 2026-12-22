@@ -2,9 +2,11 @@
 // Where other views read the same data, the click filters them too, and what it selected stays faded as they change. A
 // spec that writes its own interactor keeps it.
 import { clausePoints, type Selection } from "@uwdata/mosaic-core";
-import { Toggle } from "@uwdata/mosaic-plot";
+import { Highlight, Toggle } from "@uwdata/mosaic-plot";
+import { ROLES, type Tone } from "../render/look.js";
 import { watchTouch } from "../render/tooltip.js";
 import { addTooltip, tooltipOf } from "./tooltip.js";
+import { wholeState } from "./whole.js";
 
 type Mark = { channelField(channel: string, options?: { exact?: boolean }): { as?: string } | null | undefined; data?: unknown };
 export type FocusPlot = { element: HTMLElement; interactors?: readonly unknown[]; marks?: readonly unknown[]; markSet?: ReadonlySet<unknown> };
@@ -15,11 +17,34 @@ type Link = { selection: Selection; column: string; source: { reset: () => void 
 const FADED = "0.35";
 const links = new WeakMap<HTMLElement, Link>();
 
-const barsOf = (root: Element): SVGElement[] => [...root.querySelectorAll<SVGElement>(["bar", "rect", "cell"].map((k) => `g[aria-label="${k}"] rect`).join())];
+const barsOf = (root: Element): SVGElement[] => [...root.querySelectorAll<SVGElement>(["bar", "rect", "cell"].map((k) => `g[aria-label="${k}"] rect`).join())].filter((b) => !b.closest("[data-whole]"));
 
 /** The marks a click selects in the spec's own interactors */
 const toggledOf = (plot: FocusPlot): SVGElement[] =>
   (plot.interactors ?? []).flatMap((i) => (i instanceof Toggle ? [...plot.element.querySelectorAll<SVGElement>(`[data-index="${i.mark.index}"]`)] : []));
+
+/** The bars a `highlight` of the spec has grayed, which it does by their attributes */
+const grayedOf = (plot: FocusPlot): Element[] =>
+  (plot.interactors ?? []).flatMap((i) => {
+    if (!(i instanceof Highlight)) return [];
+    const { nodes = [], values = [], channels } = i as unknown as Grayed;
+    return [...nodes].filter((n, k) => channels.some(([attr, v], c) => n.getAttribute(attr) === String(v) && values[k]?.[c] !== String(v)));
+  });
+type Grayed = { nodes?: ArrayLike<Element> & Iterable<Element>; values?: (string | null)[][]; channels: [string, unknown][]; update: () => Promise<void> };
+
+const tones = new WeakMap<HTMLElement, Tone>();
+
+/** A number written on a bar has the color that reads on that bar. On a faded one it takes the color that reads on gray. */
+const inkLabels = (plot: FocusPlot): void => {
+  const labels = [...plot.element.querySelectorAll<SVGElement>('g[aria-label="text"] text')];
+  const dim = [...barsOf(plot.element).filter((b) => b.style.opacity === FADED), ...grayedOf(plot)].map((b) => b.getBoundingClientRect());
+  const on = labels.map((t) => {
+    const { left, right, top, bottom } = t.getBoundingClientRect();
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+    return dim.some((b) => b.left <= x && x <= b.right && b.top <= y && y <= b.bottom);
+  });
+  labels.forEach((t, i) => (t.style.fill = on[i] ? ROLES[tones.get(plot.element) ?? "light"]["on-quiet"] : ""));
+};
 
 const fade = (bars: readonly SVGElement[], kept: (bar: SVGElement) => boolean): void => bars.forEach((b) => (b.style.opacity = kept(b) ? "" : FADED));
 
@@ -39,6 +64,7 @@ const same = (a: unknown, b: unknown): boolean => (a instanceof Date && b instan
 const drawFocus = (plot: FocusPlot): void => {
   const link = links.get(plot.element);
   if (link) fade(barsOf(plot.element), (b) => link.value === undefined || same(valueOf(plot, b), link.value));
+  inkLabels(plot);
 };
 
 /** Make the clicks on the plot's bars select by the value of their axis, in a Selection the other views read. */
@@ -49,8 +75,19 @@ export const linkPlot = (plot: FocusPlot, { selection, column, axis }: { selecti
 };
 
 /** Make the plot answer clicks, once. */
-export const focusOnClick = (plot: FocusPlot): void => {
+export const focusOnClick = (plot: FocusPlot, tone: Tone = "light"): void => {
   const { element } = plot;
+  tones.set(element, tone);
+  // A highlight grays its bars some time after the click, once it knows which rows are selected.
+  (plot.interactors ?? []).forEach((i) => {
+    if (!(i instanceof Highlight)) return;
+    const highlight = i as unknown as Grayed;
+    const update = highlight.update.bind(i);
+    highlight.update = async () => {
+      await update();
+      inkLabels(plot);
+    };
+  });
   // The figure's numbers are part of the drawing: a click or a drag does not select them, and the pointer stays an arrow.
   element.style.userSelect = "none";
   element.style.setProperty("-webkit-user-select", "none");
@@ -76,6 +113,21 @@ export const focusOnClick = (plot: FocusPlot): void => {
     const focused = hit !== undefined && hit.style.opacity !== FADED && bars.some((b) => b.style.opacity === FADED);
     if (touched() && bars.length > 0 && (hit === undefined || focused)) tooltip.hide();
     fade(bars, (b) => hit === undefined || focused || b === hit);
+    inkLabels(plot);
+  });
+};
+
+/** The whole behind a part shows only while a click filters the part. */
+export const showWholes = (plot: FocusPlot): void => {
+  const marks = (plot.marks ?? []) as Parameters<typeof wholeState>[1];
+  marks.forEach((mark, i) => {
+    const state = wholeState(mark, marks);
+    if (!state) return;
+    plot.element.querySelectorAll<SVGElement>(`[data-index="${i}"]`).forEach((g) => {
+      g.dataset.whole = "";
+      g.style.pointerEvents = "none";
+      g.style.display = state.filtered ? "" : "none";
+    });
   });
 };
 

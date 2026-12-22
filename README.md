@@ -58,8 +58,8 @@ await renderDoc(el, {
 
 Charts and maps show the same tooltip, and follow the same rules:
 
-- Hovering shows values and changes nothing. The tooltip closes when the pointer leaves, or with Escape.
-- A click selects: the bar stays and the others fade, or the area on the map is outlined, and the connected blocks show it alone. A second click, one beside the marks, or the button above the blocks lets it go.
+- Hovering shows values and changes nothing. The tooltip takes the side of the pointer where it covers the least of the numbers and the legend. The tooltip closes when the pointer leaves, or with Escape.
+- A click selects: the bar stays and the others fade, or the area on the map is outlined, and the connected blocks show it. Bars and areas there keep the whole behind it, faint, without the click but with the other filters; lines, tables and numbers show the selection alone. A second click, one beside the marks, or the button above the blocks lets it go.
 - A finger does not hover, so a tap does both.
 
 A title with several lines makes the tooltip: the first line is the heading, and each `name: value` line is a row. A unit at the end of the name, as in `Population (people): 1,200`, goes after the value.
