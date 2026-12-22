@@ -2,7 +2,7 @@
 // Each mark is a MosaicClient that draws one layer on a shared MapLibre map with addMapLayers.
 import { clauseIntervals, clausePoint, clausePoints, isParam, isSelection, MosaicClient, Param, Selection } from "@uwdata/mosaic-core";
 import { type FilterExpr, avg, column, count, first, last, max, median, min, mode, Query, stddev, sum, variance, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
-import type { Map as MapLibreMap } from "maplibre-gl";
+import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, loadStyle, mapStyleUrl, styleLegends, type AddedMapLayer, type AreaLevel, type Basemap, type MapLayer } from "./layers.js";
 import type { MapColors } from "./palette.js";
 import type { Tone } from "./tone.js";
@@ -275,6 +275,8 @@ class MapView {
 
 class LayerClient extends MosaicClient {
   readonly id: string;
+  /** Set by a toggle, and called once the rows are drawn again, such as after another selection filtered them */
+  redrawn?: () => void;
   added: { layers: AddedMapLayer[]; remove: () => void; bounds?: [number, number, number, number] | null } | null = null;
   /** Area codes of the boundary tiles back to the values of the code column, for the selection. */
   byTile = new Map<string, unknown>();
@@ -466,6 +468,7 @@ class LayerClient extends MosaicClient {
     if (m.mark === "area") this.byTile = new Map(rows.map((r) => [areaCode(m.area as AreaLevel, r[m.code as string]) ?? "", r[m.code as string]]));
     this.rows = rows;
     this.added = await addMapLayers(map, [{ layer, rows, id: this.id, index: this.index }], { locale: this.view.ctx.locale, tone: this.view.ctx.tone, colors: this.view.ctx.colors });
+    this.redrawn?.();
     this.view.drawLegend();
     // Areas are drawn from the boundary tiles, which have no tiles below their source's minzoom.
     const minZoom = m.mark === "area" ? (map.getSource(boundarySource(m.area as AreaLevel))?.minzoom ?? 0) : 0;
@@ -528,10 +531,20 @@ export const rowsTable = (rows: Record<string, unknown>[]): ArrowTable => ({
   getChild: (name) => ({ toArray: () => rows.map((r) => r[name]), at: (i) => rows[i]?.[name] }),
 });
 
+/** A row's geometry (GeoJSON, as text or an object) to outline, or nothing */
+export const shapeOf = (geometry: unknown): GeoJSON.FeatureCollection => {
+  if (geometry === null || geometry === undefined) return { type: "FeatureCollection", features: [] };
+  const shape = (typeof geometry === "string" ? JSON.parse(geometry) : geometry) as GeoJSON.Geometry;
+  return { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: shape }] };
+};
+
+/** The values of a clicked row, to tell whether another row has the same */
+const keyOf = (values: readonly unknown[]): string => JSON.stringify(values, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x));
+
 /** The marks under the pointer that a toggle can select, by map */
 const hovering = new WeakMap<MapLibreMap, Set<string>>();
 
-/** Toggle the area or point clicked in the selection. The selected area is outlined in purple. */
+/** Toggle the area or point clicked in the selection. The selected area or geometry is outlined in purple. */
 const toggle = async (client: LayerClient, selection: Selection, columns?: string[]): Promise<void> => {
   const m = client.mark;
   // The squares of a grid are counts, not rows: there is no row to select.
@@ -549,6 +562,14 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
       paint: { "line-color": "#7846be", "line-width": 3 },
     });
   }
+  // The row's own shape, in a source of its own.
+  if (m.mark === "geo") {
+    map.addSource(outline, { type: "geojson", data: shapeOf(undefined) });
+    map.addLayer({ id: outline, type: "line", source: outline, layout: { "line-join": "round" }, paint: { "line-color": "#7846be", "line-width": 3 } });
+  }
+  const drawShape = (row?: Record<string, unknown>): void => {
+    if (m.mark === "geo") map.getSource<GeoJSONSource>(outline)?.setData(shapeOf(row?.[m.geometry as string]));
+  };
   let selected: string | null = null;
   // The mark is not filtered by its own click in a crossfilter selection.
   const clients = new Set([client]);
@@ -557,7 +578,17 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
     reset: () => {
       selected = null;
       if (m.mark === "area") map.setFilter(outline, ["==", ["get", "code"], ""]);
+      drawShape();
     },
+  };
+  client.redrawn = () => {
+    if (m.mark !== "geo" || !columns) return;
+    // The rows drawn again go over the outline.
+    map.moveLayer(outline);
+    // A row that another selection filtered out is no longer on the map to be clicked again: it is let go.
+    if (selected === null || client.rows.some((r) => keyOf(columns.map((c) => r[c])) === selected)) return;
+    source.reset();
+    selection.update(clausePoints(columns, null, { source, clients }));
   };
   // A "geo" mark draws lines and arrowheads in layers of their own: a click on them selects the row too.
   const featureAt = (point: { x: number; y: number }) => {
@@ -602,8 +633,9 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
     const found = columns ? (row ? columns.map((c) => row[c]) : picked ? client.pickValues(e.point, columns) : null) : (picked ? [picked[1], picked[0]] : row ? [Number(row[m.latitude as string]), Number(row[m.longitude as string])] : null);
     // A row without one of the columns selects nothing: an undefined value would select the rows where it is NULL.
     const values = found && found.every((v) => v !== undefined) ? found : null;
-    const key = values ? JSON.stringify(values, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x)) : null;
+    const key = values ? keyOf(values) : null;
     selected = key === null || key === selected ? null : key;
+    drawShape(selected === null ? undefined : row);
     selection.update(clausePoints(fields, selected === null || values === null ? null : [values], { source, clients }));
   });
 };
