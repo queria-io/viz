@@ -1,4 +1,4 @@
-import type { CircleLayerSpecification, ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, MapLayerMouseEvent, PointLike } from "maplibre-gl";
+import type { CircleLayerSpecification, ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, MapLayerMouseEvent, PointLike, StyleSpecification } from "maplibre-gl";
 import { fetchFrom } from "./fetch.js";
 import type { Tone } from "./tone.js";
 
@@ -56,6 +56,21 @@ export const mapStyleUrl = (tone: Tone, key?: string, { basemap = "standard", la
   const style = { minimal: `minimal-${tone}`, standard: tone, photo: "minimal-photo" }[basemap];
   const query = new URLSearchParams({ ...(layers.length > 0 && { layers: layers.join(",") }), ...(key && { key }) }).toString();
   return `https://maps.queria.io/v1/styles/${style}.json${query && `?${query}`}`;
+};
+
+/** Fetch a style of maps.queria.io. When its layers cannot be had (a wrong name, no key), says why and gives the base map alone. */
+export const loadStyle = async (url: (layers?: readonly string[]) => string, layers: readonly string[] = [], onError?: (error: unknown) => void): Promise<StyleSpecification> => {
+  const get = async (names: readonly string[]) => {
+    const response = await fetch(url(names));
+    if (response.ok) return (await response.json()) as StyleSpecification;
+    const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new Error(`Could not load the ${names.length > 0 ? `map layers ${names.join(", ")}` : "base map"}: ${body?.error?.message ?? response.status}`);
+  };
+  if (layers.length === 0) return get([]);
+  return get(layers).catch((error: unknown) => {
+    onError?.(error);
+    return get([]);
+  });
 };
 
 /** The empty layer of Queria's styles that marks the place for data, under every label */
