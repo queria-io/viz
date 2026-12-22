@@ -291,7 +291,7 @@ export const withLook = (named: Spec, options: LookOptions = {}): Spec => {
   if (Array.isArray(spec.plot)) {
     const axes = axesOf(spec, locale);
     const style = { fontFamily: font, fontSize: "14px", color: TONES[tone].muted, background: "transparent" };
-    return { ...numberColors(spec, tone), ...colorLabel(spec), ...axes, ...bottomMargin({ ...axes, ...spec }), ...gridOf(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec, spec.plot, options)) };
+    return { ...numberColors(spec, tone), ...colorLabel(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...axes, ...bottomMargin({ ...axes, ...spec }), ...gridOf(spec), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec, spec.plot, options)) };
   }
   if (Array.isArray(spec.map)) {
     const { map, ...attributes } = spec;
