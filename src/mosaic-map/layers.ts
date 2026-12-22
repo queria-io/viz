@@ -47,8 +47,19 @@ export const MAP_STYLES = {
   dark: "https://maps.queria.io/v1/styles/dark.json",
 } as const;
 
-/** The style of a tone, with the API key that maps.queria.io counts its loads against. Without one, the trial limit per IP address applies. */
-export const mapStyleUrl = (tone: Tone, key?: string): string => (key ? `${MAP_STYLES[tone]}?key=${encodeURIComponent(key)}` : MAP_STYLES[tone]);
+/** The base maps: `minimal` has land, water, borders and place names, to put data on; `standard` is a street map; `photo` is aerial photos. */
+export const BASEMAPS = ["minimal", "standard", "photo"] as const;
+export type Basemap = (typeof BASEMAPS)[number];
+
+/** The style of a base map in a tone, with layers of maps.queria.io on it and the API key its loads count against. Without a key, the trial limit per IP address applies. */
+export const mapStyleUrl = (tone: Tone, key?: string, { basemap = "standard", layers = [] }: { basemap?: Basemap; layers?: readonly string[] } = {}): string => {
+  const style = { minimal: `minimal-${tone}`, standard: tone, photo: "minimal-photo" }[basemap];
+  const query = new URLSearchParams({ ...(layers.length > 0 && { layers: layers.join(",") }), ...(key && { key }) }).toString();
+  return `https://maps.queria.io/v1/styles/${style}.json${query && `?${query}`}`;
+};
+
+/** The empty layer of Queria's styles that marks the place for data, under every label */
+const DATA_SLOT = "queria-data";
 
 /** The style's source for each area level. Another style needs these sources to draw areas. */
 export const boundarySource = (area: AreaLevel): string => `queria-${area}`;
@@ -241,6 +252,24 @@ export type LegendEntry = {
   hidden?: boolean;
 };
 
+/** The legend of a layer of maps.queria.io, as its styles hold it */
+type StyleLegend = { title: Words; mark: "fill" | "line" | "circle"; items: { label: Words; color: string }[] };
+type Words = { ja: string; en: string };
+
+/** What the legend shows for the layers that a style of maps.queria.io was asked for */
+export const styleLegends = (metadata: unknown, locale: string | undefined): AddedMapLayer[] => {
+  const legends = (metadata as { "queria:legends"?: StyleLegend[] } | undefined)?.["queria:legends"] ?? [];
+  const word = (w: Words) => (locale?.toLowerCase().startsWith("ja") ? w.ja : w.en);
+  return legends.map(({ title, mark, items }, i) => ({
+    id: `queria-legend-${i}`,
+    name: word(title),
+    kind: mark === "circle" ? "point" : mark,
+    color: items[0].color,
+    legend: items.length > 1 ? { column: word(title), items: items.map(({ label, color }) => ({ label: word(label), color })) } : null,
+    error: null,
+  }));
+};
+
 const swatch = (kind: LayerKind, color: string): HTMLDivElement =>
   div(`flex:none;width:10px;height:${kind === "line" ? 3 : 10}px;border-radius:${kind === "point" ? "50%" : "2px"};background:${color}`);
 
@@ -267,7 +296,7 @@ export const legendElement = (
   const shown = legendShown(Array.isArray(entries) ? entries : [entries]);
   if (shown.length === 0) return null;
   const box = div(
-    `position:absolute;${corner === "top-left" ? "top" : "bottom"}:8px;left:8px;z-index:2;max-width:45%;padding:6px 8px;border-radius:4px;font:12px/1.4 sans-serif;display:flex;flex-direction:column;gap:4px;${theme === "dark" ? "background:rgba(23,23,23,.85);color:#e5e5e5" : "background:rgba(255,255,255,.9);color:#262626"}`,
+    `position:absolute;${corner === "top-left" ? "top" : "bottom"}:8px;left:8px;z-index:2;max-width:45%;max-height:calc(100% - 48px);box-sizing:border-box;overflow-y:auto;padding:6px 8px;border-radius:4px;font:12px/1.4 sans-serif;display:flex;flex-direction:column;gap:4px;${theme === "dark" ? "background:rgba(23,23,23,.85);color:#e5e5e5" : "background:rgba(255,255,255,.9);color:#262626"}`,
   );
   box.className = "queria-legend";
   shown.forEach(({ name, kind, color, legend }) => {
@@ -613,8 +642,8 @@ export const addMapLayers = async (
 ): Promise<{ layers: AddedMapLayer[]; bounds: Bbox | null; remove: () => void; textAt: (point: PointLike) => string[] }> => {
   const maplibregl = await loadMaplibre();
   const index = entries.some((e) => "area" in e.layer) ? await styleBboxIndex(map) : null;
-  const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-  const [fillBelow, pointBelow] = [below.fill ?? firstLabel, below.point];
+  const slot = map.getLayer(DATA_SLOT) ? DATA_SLOT : map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+  const [fillBelow, pointBelow] = [below.fill ?? slot, below.point];
   const added: string[] = [];
   const sources: string[] = [];
   const hovers = new Map<string, (f: { properties: Record<string, unknown> }) => string | undefined>();
