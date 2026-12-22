@@ -111,3 +111,21 @@ it("shows a description under the title with its values", async () => {
   expect(el.querySelector(".queria-block-description")?.textContent).toBe("At most 42%");
   view.finalize();
 });
+
+it("draws the grid layout in one column, in reading order, in a narrow element", async () => {
+  const spec = { plot: [{ mark: "dot", data: [{ a: 1 }], x: "a" }] };
+  const block = (id: string, x: number, y: number) => ({ type: "spec" as const, id, title: "T", place: { x, y, w: 6, h: 4 }, spec });
+  const drawnAt = async (width: number) => {
+    const el = document.createElement("div");
+    Object.defineProperty(el, "clientWidth", { value: width });
+    const view = await renderDoc(el, { layout: "grid", blocks: [block("c", 0, 4), block("b", 6, 0), block("a", 0, 0)] }, { reserve: () => 28 });
+    await view.settled();
+    const boxes = [...el.querySelectorAll<HTMLElement>(".queria-block")];
+    const drawn = { ids: boxes.map((b) => b.dataset.block).join(""), row: boxes[0].style.gridRow, height: el.querySelector("svg")?.getAttribute("height") };
+    view.finalize();
+    return drawn;
+  };
+  // The card grows with the line the page adds, instead of the figure giving it room.
+  expect(await drawnAt(360)).toEqual({ ids: "abc", row: "", height: "236" });
+  expect(await drawnAt(1000)).toEqual({ ids: "cba", row: "5 / span 4", height: "208" });
+});
