@@ -74,7 +74,7 @@ export type MapOptions = {
   latitude?: number;
   longitude?: number;
   zoom?: number;
-  /** Whether the base map shows its stations. By default, not on a map that colors areas or squares without points over them. */
+  /** Whether the base map shows its stations. By default, not on a map that colors areas, shapes or squares without points over them. */
   stations?: boolean;
 };
 
@@ -83,8 +83,9 @@ const STATIONS = "queria-landmark-station";
 
 /** Whether a map shows the stations of the base map. Over colored areas, their icons hide the colors. */
 export const showsStations = ({ stations, entries }: Pick<MapOptions, "stations" | "entries">): boolean => {
-  const marks = entries.flatMap((e) => ("mark" in e && e.visible !== false ? [e.mark] : []));
-  return stations ?? (marks.includes("dot") || !marks.some((m) => m === "area" || m === "grid"));
+  const marks = entries.flatMap((e) => ("mark" in e && e.visible !== false ? [e] : []));
+  const covers = (m: MapMark): boolean => m.mark === "area" || m.mark === "grid" || (m.mark === "geo" && m.fill !== undefined);
+  return stations ?? (marks.some((m) => m.mark === "dot") || !marks.some(covers));
 };
 
 /** How a map finds the document's Params and Selections, and how it looks. */

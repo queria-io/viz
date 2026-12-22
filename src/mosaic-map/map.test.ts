@@ -17,6 +17,7 @@ it("hides the stations of the base map over colored areas, unless the map has po
   expect(showsStations({ entries: [area] })).toBe(false);
   expect(showsStations({ entries: [area, dot] })).toBe(true);
   expect(showsStations({ entries: [geo] })).toBe(true);
+  expect(showsStations({ entries: [{ ...geo, fill: "population" } as MapMark] })).toBe(false);
   expect(showsStations({ entries: [area], stations: true })).toBe(true);
   expect(showsStations({ entries: [dot], stations: false })).toBe(false);
 });
