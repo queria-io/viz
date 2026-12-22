@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { areaCode, areaRows, boundsOf, colorScale, geometriesBounds, geometryFeatures, geometryParts, layerKind, mapStyleUrl, pointFeatures, styleLegends } from "./layers.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { areaCode, areaRows, boundsOf, colorScale, geometriesBounds, geometryFeatures, geometryParts, layerKind, loadStyle, mapStyleUrl, pointFeatures, styleLegends } from "./layers.js";
 import { DIVERGING, OTHER, RAMP, SERIES } from "./palette.js";
 
 describe("areaCode", () => {
@@ -186,4 +186,24 @@ it("reads the legends of a style's layers, in the language of the page", () => {
   expect(school).toMatchObject({ name: "学校", kind: "point", color: "#7048e8", legend: null });
   expect(styleLegends(metadata, "en")[1].name).toBe("Schools");
   expect(styleLegends(undefined, "ja")).toEqual([]);
+});
+
+describe("loadStyle", () => {
+  const reply = (layers: readonly string[] = []) => (layers.includes("nope") ? "400" : "200");
+  beforeEach(() => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url === "200" ? Response.json({ version: 8 }) : Response.json({ error: { message: "unknown layer: nope" } }, { status: Number(url) }),
+    );
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("falls back to the base map alone, and says why", async () => {
+    const errors: unknown[] = [];
+    expect(await loadStyle(reply, ["nope"], (e) => errors.push(e))).toEqual({ version: 8 });
+    expect(errors.map(String)).toEqual(["Error: Could not load the map layers nope: unknown layer: nope"]);
+  });
+
+  it("fails when there is no base map", async () => {
+    await expect(loadStyle(() => "503")).rejects.toThrow("Could not load the base map");
+  });
 });

@@ -101,7 +101,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   const gated: Connector = { query };
   const coordinator = new Coordinator(gated, { logger: null, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
-  const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, maps: [], pending: new Set(), functions: options.functions };
+  const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
   const api = createAPIContext({
     coordinator,
     extensions: {

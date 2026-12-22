@@ -3,7 +3,7 @@
 import { clauseIntervals, clausePoint, clausePoints, isParam, isSelection, MosaicClient, Param, Selection } from "@uwdata/mosaic-core";
 import { type FilterExpr, avg, column, count, first, last, max, median, min, mode, Query, stddev, sum, variance, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, mapStyleUrl, styleLegends, type AddedMapLayer, type AreaLevel, type Basemap, type MapLayer } from "./layers.js";
+import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, loadStyle, mapStyleUrl, styleLegends, type AddedMapLayer, type AreaLevel, type Basemap, type MapLayer } from "./layers.js";
 import type { MapColors } from "./palette.js";
 import type { Tone } from "./tone.js";
 import type { Palette } from "./palette.js";
@@ -95,6 +95,8 @@ export type MapContext = {
   colors?: MapColors;
   locale?: string;
   cooperativeGestures?: boolean;
+  /** Called with the reason when the layers of a map cannot be shown */
+  onError?: (error: unknown) => void;
   /** The API key for maps.queria.io */
   mapKey?: string;
   /** Maps made so far, removed when the document is finalized */
@@ -216,9 +218,10 @@ class MapView {
     const maplibregl = await loadMaplibre();
     linkCss(maplibregl.getVersion());
     const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4, basemap = defaultBasemap(this.options.entries), layers } = this.options;
+    const style = await loadStyle((names) => mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers: names }), layers, this.ctx.onError);
     const map = new maplibregl.Map({
       container: this.element,
-      style: mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers }),
+      style,
       center: [longitude, latitude],
       zoom,
       cooperativeGestures: this.ctx.cooperativeGestures ?? false,
