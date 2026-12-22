@@ -4,7 +4,7 @@
 import { isSelection, type Param, type Selection, type SelectionClause } from "@uwdata/mosaic-core";
 
 /** The names a declared Selection includes: {"select": "intersect", "include": ["$area"]} is ["area"] */
-const includedBy = (p: unknown): string[] =>
+export const includedBy = (p: unknown): string[] =>
   typeof p === "object" && p !== null && "include" in p ? [p.include].flat().filter((n) => typeof n === "string").map((n) => n.replace(/^\$/, "")) : [];
 
 /** Take out of each Selection the clauses that the single Selections it includes no longer hold. */

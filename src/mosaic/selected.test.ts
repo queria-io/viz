@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from "vitest";
 import { clauseInterval, clausePoints, Selection } from "@uwdata/mosaic-core";
-import { selectedLine } from "./selected.js";
+import { followedIn, selectedLine } from "./selected.js";
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
@@ -35,4 +35,11 @@ it("writes a range with its ends", async () => {
   span.update(clauseInterval("year", [2015, 2020.456], { source: {} }));
   await settle();
   expect(el.querySelector("button")?.textContent).toBe("2015 – 2020×");
+});
+
+it("knows which selections filter a figure of the document", () => {
+  const map = { map: [{ mark: "dot", data: { from: "p" } }, { select: "toggle", as: "$point" }, { select: "highlight", by: "$point" }] };
+  expect([...followedIn([map], { point: { select: "single" } })]).toEqual([]);
+  const params = { point: { select: "single" }, both: { select: "intersect", include: ["$point"] } };
+  expect([...followedIn([map, { hconcat: [{ input: "kpi", from: "p", filterBy: "$both" }] }], params)]).toEqual(["both", "point"]);
 });
