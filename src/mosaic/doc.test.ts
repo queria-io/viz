@@ -129,3 +129,14 @@ it("draws the grid layout in one column, in reading order, in a narrow element",
   expect(await drawnAt(360)).toEqual({ ids: "abc", row: "", height: "236" });
   expect(await drawnAt(1000)).toEqual({ ids: "cba", row: "5 / span 4", height: "208" });
 });
+
+it("draws a log scale on a Japanese page", async () => {
+  const el = document.createElement("div");
+  const spec = { plot: [{ mark: "dot", data: [{ a: 1, b: 1 }, { a: 5000, b: 2 }], x: "a", y: "b" }], xScale: "log" };
+  const onError = vi.fn();
+  const view = await renderDoc(el, { blocks: [{ type: "spec", id: "p", spec }] }, { locale: "ja", onError });
+  await view.settled();
+  expect(onError).not.toHaveBeenCalled();
+  expect([...el.querySelectorAll('[aria-label="x-axis tick label"] text')].map((t) => t.textContent)).toContain("1,000");
+  view.finalize();
+});

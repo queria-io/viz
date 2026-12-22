@@ -103,13 +103,13 @@ const KEEP = /^(axis|grid|frame|graticule|sphere|image|geo$)/;
 /**
  * Ticks of an x axis in Japanese: dates as Plot writes them in English, with 月 and 年 (1 / 12月 under the first day
  * of a month, 12月 / 2026年 under the first month of a year, 9:00 / 12月8日 under the first time of a day), and numbers
- * as Plot writes them.
+ * as Plot writes them. A log scale formats each tick alone, without the list of ticks.
  */
-export const jaTicks = (v: unknown, i: number, ticks: unknown[]): string => {
+export const jaTicks = (v: unknown, i = 0, ticks: unknown[] = []): string => {
   if (!(v instanceof Date)) {
     if (typeof v !== "number") return v === null || v === undefined ? "" : String(v);
     // Years as written, as Plot does
-    const years = ticks.every((t) => typeof t === "number" && Number.isInteger(t) && t >= 1000 && t < 3000);
+    const years = ticks.length > 0 && ticks.every((t) => typeof t === "number" && Number.isInteger(t) && t >= 1000 && t < 3000);
     return years ? String(v) : new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 6 }).format(v);
   }
   const dates = ticks.filter((t): t is Date => t instanceof Date);
