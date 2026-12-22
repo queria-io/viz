@@ -35,4 +35,13 @@ describe("focusOnClick", () => {
     expect([element.style.userSelect, element.style.cursor, bars[0].style.cursor]).toEqual(["none", "default", "pointer"]);
     expect(element.querySelector<SVGElement>('g[aria-label="text"]')?.style.pointerEvents).toBe("none");
   });
+  it("writes the automatic numbers on a faded bar in the ink of the page", () => {
+    const { element, bars, click } = plotOf();
+    element.querySelector("svg")?.insertAdjacentHTML("beforeend", '<g aria-label="value label"><text fill="#ffffff">2</text></g>');
+    const label = element.querySelector<SVGElement>('g[aria-label="value label"] text');
+    click(bars[0]);
+    expect(label?.style.fill).not.toBe("");
+    click(bars[0]);
+    expect(label?.style.fill).toBe("");
+  });
 });
