@@ -74,18 +74,16 @@ export type MapOptions = {
   latitude?: number;
   longitude?: number;
   zoom?: number;
-  /** Whether the base map shows its stations. By default, not on a map that colors areas, shapes or squares without points over them. */
-  stations?: boolean;
 };
 
 /** The layer of the base map with the icons and names of stations */
 const STATIONS = "queria-landmark-station";
 
 /** Whether a map shows the stations of the base map. Over colored areas, their icons hide the colors. */
-export const showsStations = ({ stations, entries }: Pick<MapOptions, "stations" | "entries">): boolean => {
+export const showsStations = (entries: MapOptions["entries"]): boolean => {
   const marks = entries.flatMap((e) => ("mark" in e && e.visible !== false ? [e] : []));
   const covers = (m: MapMark): boolean => m.mark === "area" || m.mark === "grid" || (m.mark === "geo" && m.fill !== undefined);
-  return stations ?? (marks.some((m) => m.mark === "dot") || !marks.some(covers));
+  return marks.some((m) => m.mark === "dot") || !marks.some(covers);
 };
 
 /** How a map finds the document's Params and Selections, and how it looks. */
@@ -227,7 +225,7 @@ class MapView {
     this.ctx.maps?.push(map);
     new ResizeObserver(() => map.resize()).observe(this.element);
     await new Promise<void>((done) => map.once("style.load", () => done()));
-    if (!showsStations(this.options) && map.getLayer(STATIONS)) map.setLayoutProperty(STATIONS, "visibility", "none");
+    if (!showsStations(this.options.entries) && map.getLayer(STATIONS)) map.setLayoutProperty(STATIONS, "visibility", "none");
     map.resize();
     this.current = map;
     return map;
