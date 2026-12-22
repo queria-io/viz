@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaCode, areaRows, boundsOf, colorScale, geometriesBounds, geometryFeatures, geometryParts, layerKind, mapStyleUrl, pointFeatures } from "./layers.js";
+import { areaCode, areaRows, boundsOf, colorScale, geometriesBounds, geometryFeatures, geometryParts, layerKind, mapStyleUrl, pointFeatures, styleLegends } from "./layers.js";
 import { DIVERGING, OTHER, RAMP, SERIES } from "./palette.js";
 
 describe("areaCode", () => {
@@ -171,4 +171,19 @@ describe("mapStyleUrl", () => {
     );
     expect(mapStyleUrl("dark", undefined, { basemap: "photo" })).toBe("https://maps.queria.io/v1/styles/minimal-photo.json");
   });
+});
+
+it("reads the legends of a style's layers, in the language of the page", () => {
+  const words = (ja: string, en: string) => ({ ja, en });
+  const metadata = {
+    "queria:legends": [
+      { title: words("土砂災害", "Landslide hazard"), mark: "fill", items: [{ label: words("特別警戒区域", "Special"), color: "#e8503a" }, { label: words("警戒区域", "Warning"), color: "#f5d33f" }] },
+      { title: words("学校", "Schools"), mark: "circle", items: [{ label: words("学校", "Schools"), color: "#7048e8" }] },
+    ],
+  };
+  const [hazard, school] = styleLegends(metadata, "ja-JP");
+  expect(hazard).toMatchObject({ name: "土砂災害", kind: "fill", legend: { items: [{ label: "特別警戒区域", color: "#e8503a" }, { label: "警戒区域" }] } });
+  expect(school).toMatchObject({ name: "学校", kind: "point", color: "#7048e8", legend: null });
+  expect(styleLegends(metadata, "en")[1].name).toBe("Schools");
+  expect(styleLegends(undefined, "ja")).toEqual([]);
 });

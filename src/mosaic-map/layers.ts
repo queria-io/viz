@@ -252,6 +252,24 @@ export type LegendEntry = {
   hidden?: boolean;
 };
 
+/** The legend of a layer of maps.queria.io, as its styles hold it */
+type StyleLegend = { title: Words; mark: "fill" | "line" | "circle"; items: { label: Words; color: string }[] };
+type Words = { ja: string; en: string };
+
+/** What the legend shows for the layers that a style of maps.queria.io was asked for */
+export const styleLegends = (metadata: unknown, locale: string | undefined): AddedMapLayer[] => {
+  const legends = (metadata as { "queria:legends"?: StyleLegend[] } | undefined)?.["queria:legends"] ?? [];
+  const word = (w: Words) => (locale?.toLowerCase().startsWith("ja") ? w.ja : w.en);
+  return legends.map(({ title, mark, items }, i) => ({
+    id: `queria-legend-${i}`,
+    name: word(title),
+    kind: mark === "circle" ? "point" : mark,
+    color: items[0].color,
+    legend: items.length > 1 ? { column: word(title), items: items.map(({ label, color }) => ({ label: word(label), color })) } : null,
+    error: null,
+  }));
+};
+
 const swatch = (kind: LayerKind, color: string): HTMLDivElement =>
   div(`flex:none;width:10px;height:${kind === "line" ? 3 : 10}px;border-radius:${kind === "point" ? "50%" : "2px"};background:${color}`);
 
@@ -278,7 +296,7 @@ export const legendElement = (
   const shown = legendShown(Array.isArray(entries) ? entries : [entries]);
   if (shown.length === 0) return null;
   const box = div(
-    `position:absolute;${corner === "top-left" ? "top" : "bottom"}:8px;left:8px;z-index:2;max-width:45%;padding:6px 8px;border-radius:4px;font:12px/1.4 sans-serif;display:flex;flex-direction:column;gap:4px;${theme === "dark" ? "background:rgba(23,23,23,.85);color:#e5e5e5" : "background:rgba(255,255,255,.9);color:#262626"}`,
+    `position:absolute;${corner === "top-left" ? "top" : "bottom"}:8px;left:8px;z-index:2;max-width:45%;max-height:calc(100% - 48px);box-sizing:border-box;overflow-y:auto;padding:6px 8px;border-radius:4px;font:12px/1.4 sans-serif;display:flex;flex-direction:column;gap:4px;${theme === "dark" ? "background:rgba(23,23,23,.85);color:#e5e5e5" : "background:rgba(255,255,255,.9);color:#262626"}`,
   );
   box.className = "queria-legend";
   shown.forEach(({ name, kind, color, legend }) => {

@@ -3,7 +3,7 @@
 import { clauseIntervals, clausePoint, clausePoints, isParam, isSelection, MosaicClient, Param, Selection } from "@uwdata/mosaic-core";
 import { type FilterExpr, avg, column, count, first, last, max, median, min, mode, Query, stddev, sum, variance, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, mapStyleUrl, type AddedMapLayer, type AreaLevel, type Basemap, type MapLayer } from "./layers.js";
+import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, mapStyleUrl, styleLegends, type AddedMapLayer, type AreaLevel, type Basemap, type MapLayer } from "./layers.js";
 import type { MapColors } from "./palette.js";
 import type { Tone } from "./tone.js";
 import type { Palette } from "./palette.js";
@@ -243,7 +243,7 @@ class MapView {
 
   /** What the legend shows */
   entries(): AddedMapLayer[] {
-    return this.layers.flatMap((l) => l.legend());
+    return [...this.layers.flatMap((l) => l.legend()), ...styleLegends(this.current?.getStyle().metadata, this.ctx.locale)];
   }
 
   drawLegend(): void {
