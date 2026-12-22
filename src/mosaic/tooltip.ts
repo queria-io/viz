@@ -1,0 +1,99 @@
+// Shows what Plot's tips say in the tooltip shared with maps. Plot finds the row under the pointer and formats its
+// values. This draws them. It only shows values: what a click selects is shown by the marks themselves. A finger does not
+// hover, so after a tap the tooltip stays until the selection is let go.
+import type { Tone } from "../render/look.js";
+import { tooltipBody, tooltipCss, tooltipLines, type TooltipLine } from "../render/tooltip.js";
+
+type Tip = { lines: TooltipLine[]; x: number; y: number; tone: Tone };
+type Tooltip = {
+  /** What the tip `key` points at now, or null. A plot with several tips calls this for each. */
+  show: (key: string, tip: Tip | null) => void;
+  /** Hide it until the pointer comes back */
+  hide: () => void;
+  /** Forget the rows of an earlier drawing */
+  clear: () => void;
+};
+
+const tooltips = new WeakMap<Element, Tooltip>();
+
+/** The tooltip of the plot that draws in `svg` */
+export const tooltipOf = (svg: Element | null | undefined): Tooltip | undefined => {
+  const plot = svg?.closest("div.plot");
+  return plot ? tooltips.get(plot) : undefined;
+};
+
+/** The lines of a tip drawn by Plot: one tspan a line, with the name in bold and the full text of a cut line as its title */
+export const linesOf = (tip: Element): TooltipLine[] =>
+  [...tip.querySelectorAll(":scope > g > text > tspan")].flatMap((line) => {
+    const name = line.querySelector('tspan[font-weight="bold"]')?.textContent ?? "";
+    const text = [...line.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("");
+    const value = (line.querySelector("title")?.textContent ?? text).replaceAll("\u200b", "").trim();
+    if (name) return [[name, value] as const];
+    return value ? tooltipLines(value) : [];
+  });
+
+/** Give the plot its tooltip, once. */
+export const addTooltip = (element: HTMLElement): Tooltip => {
+  const tips = new Map<string, Tip>();
+  let away = false;
+  let box: HTMLElement | null = null;
+  const draw = (): void => {
+    const tip = away ? undefined : [...tips.values()].at(-1);
+    box?.remove();
+    box = null;
+    if (!tip) return;
+    box = document.createElement("div");
+    box.setAttribute("role", "tooltip");
+    box.style.cssText = `${tooltipCss(tip.tone)};position:absolute;z-index:10;left:0;top:0`;
+    box.append(tooltipBody(tip.lines, tip.tone));
+    element.append(box);
+    // Above the point and inside the window, or below it when there is no room above.
+    const frame = element.getBoundingClientRect();
+    const { width, height } = box.getBoundingClientRect();
+    const left = Math.max(8, Math.min(frame.left + tip.x - width / 2, document.documentElement.clientWidth - width - 8));
+    const above = tip.y - height - 12;
+    box.style.left = `${left - frame.left}px`;
+    box.style.top = `${frame.top + above < 0 ? tip.y + 16 : above}px`;
+  };
+  const tooltip: Tooltip = {
+    show: (key, tip) => {
+      tips.delete(key);
+      if (tip) tips.set(key, tip);
+      draw();
+    },
+    hide: () => {
+      away = true;
+      draw();
+    },
+    clear: () => {
+      tips.clear();
+      draw();
+    },
+  };
+  element.style.position ||= "relative";
+  // Plot keeps its own tip after a press with a mouse, and then follows the pointer no more. A click selects
+  // here, so Plot is told of every press as one by a finger, which it leaves alone.
+  element.addEventListener("pointerdown", (e) => Object.defineProperty(e, "pointerType", { configurable: true, value: "touch" }), true);
+  element.addEventListener("pointerdown", (e) => Reflect.deleteProperty(e, "pointerType"));
+  const back = (): void => {
+    if (!away) return;
+    away = false;
+    draw();
+  };
+  element.addEventListener("pointermove", back);
+  element.addEventListener("pointerdown", back);
+  // The page scrolls under a finger: what it passed over was not asked for.
+  element.addEventListener("pointercancel", tooltip.hide);
+  const release = (e: Event): void => {
+    if (!element.isConnected) {
+      document.removeEventListener("pointerdown", release);
+      document.removeEventListener("keydown", release);
+    } else if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target instanceof Node && element.contains(e.target))) {
+      tooltip.hide();
+    }
+  };
+  document.addEventListener("pointerdown", release);
+  document.addEventListener("keydown", release);
+  tooltips.set(element, tooltip);
+  return tooltip;
+};

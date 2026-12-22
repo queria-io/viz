@@ -22,8 +22,9 @@ async function hover(mark: Spec, plot: Spec = {}, title?: string) {
     const clientY = Number(point.getAttribute("cy") ?? point.getAttribute("y")) + Number(point.getAttribute("height")) / 2;
     svg.dispatchEvent(new MouseEvent("pointermove", { clientX, clientY }));
     await new Promise(requestAnimationFrame);
-    const tip = svg.querySelector('[aria-label="tip"]');
-    return tip?.textContent?.replaceAll("\u200b", " ").trim();
+    await Promise.resolve();
+    const cells = [...el.querySelectorAll('[role="tooltip"] > div > div')];
+    return cells.map((c) => c.textContent).join(" ");
   } finally {
     doc.finalize();
   }
@@ -33,21 +34,21 @@ it("keeps the town and shows both axis labels and units", async () => {
   const mark = { mark: "dot", data: [{ town: "西", a: 826, b: 842 }], title: "town", x: "a", y: "b" };
   const text = await hover(mark, { xLabel: "世帯数（世帯）", yLabel: "増減（人）" });
   expect(text).toContain("西");
-  expect(text).toContain("世帯数（世帯） 826");
-  expect(text).toContain("増減（人） 842");
+  expect(text).toContain("世帯数 826 世帯");
+  expect(text).toContain("増減 842 人");
 });
 
 it("names a hidden bar axis from the block and leaves the year ungrouped", async () => {
   const mark = { mark: "barY", data: [{ yr: 2045, n: 1697 }], x: "yr", y: "n" };
   const text = await hover(mark, { yAxis: null, yLabel: null, xLabel: null }, "人口 ｜ 推計・人");
   expect(text).toContain("年 2045");
-  expect(text).toContain("人口（人） 1,697");
+  expect(text).toContain("人口 1,697 人");
 });
 
 it("formats ratios only when the tick format calls for it", async () => {
   const mark = { mark: "dot", data: [{ a: 1, b: 0.125 }], x: "a", y: "b" };
   expect(await hover(mark, { yLabel: "Share", yTickFormat: "percent" })).toContain("12.5%");
-  expect(await hover({ ...mark, data: [{ a: 1, b: 12.5 }] }, { yLabel: "Share (%)" })).toContain("Share (%) 12.5");
+  expect(await hover({ ...mark, data: [{ a: 1, b: 12.5 }] }, { yLabel: "Share (%)" })).toContain("Share 12.5%");
 });
 
 it("respects a custom tip, SQL title, and the opt-out", () => {
@@ -73,7 +74,7 @@ it("keeps a custom title on its own when a tip object is supplied", async () => 
 it("uses explicit axis labels before the block title", async () => {
   const mark = { mark: "barX", data: [{ k: "Area", n: 1200 }], x: "n", y: "k" };
   const text = await hover(mark, { xLabel: "世帯数（世帯）" }, "人口 ｜ 人");
-  expect(text).toContain("世帯数（世帯） 1,200");
+  expect(text).toContain("世帯数 1,200 世帯");
   expect(text).not.toContain("人口");
 });
 
@@ -85,5 +86,27 @@ it("keeps the field name without inventing a unit for a hidden axis", async () =
 it("retains the total of each segment in a stacked bar", async () => {
   const data = [{ k: "A", n: 50, kind: "a" }, { k: "A", n: 50, kind: "b" }];
   const mark = { mark: "barY", x: "k", y: "n", data, fill: "kind" };
-  expect(await hover(mark, { yLabel: "Sales (USD)" })).toContain("Sales (USD) 50");
+  expect(await hover(mark, { yLabel: "Sales (USD)" })).toContain("Sales 50 USD");
+});
+
+it("closes the tooltip with Escape and shows it again when the pointer moves", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const doc = await renderDoc(el, { blocks: [{ type: "spec", id: "chart", spec: { width: 480, height: 240, plot: [{ mark: "barY", data: [{ k: "A", n: 5 }], x: "k", y: "n" }] } }] });
+  await doc.settled();
+  const svg = el.querySelector("svg");
+  const bar = svg?.querySelector("g[aria-label=bar] rect");
+  if (!svg || !bar) throw Error("Missing mark");
+  const at = { bubbles: true, clientX: Number(bar.getAttribute("x")) + Number(bar.getAttribute("width")) / 2, clientY: Number(bar.getAttribute("y")) + 5 };
+  const shown = () => el.querySelectorAll('[role="tooltip"]').length;
+  svg.dispatchEvent(new MouseEvent("pointermove", at));
+  await new Promise(requestAnimationFrame);
+  await Promise.resolve();
+  expect(shown()).toBe(1);
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(shown()).toBe(0);
+  svg.dispatchEvent(new MouseEvent("pointermove", at));
+  expect(shown()).toBe(1);
+  doc.finalize();
+  el.remove();
 });

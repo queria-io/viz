@@ -1,6 +1,7 @@
-import type { CircleLayerSpecification, ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, MapLayerMouseEvent, PointLike, StyleSpecification } from "maplibre-gl";
+import type { CircleLayerSpecification, ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, PointLike, StyleSpecification } from "maplibre-gl";
 import { fetchFrom } from "./fetch.js";
 import type { Tone } from "./tone.js";
+import { mapTooltip } from "./tooltip.js";
 
 /** Rows as objects */
 export type Rows = readonly Record<string, unknown>[];
@@ -357,17 +358,19 @@ const cellText = (v: unknown, locale: string | undefined): string => {
 };
 
 /** "column: value", or null when the cell is empty, so that hover shows no line without a value. */
-const cellLine = (row: Record<string, unknown>, column: string, locale: string | undefined): string | null =>
-  row[column] === null || row[column] === undefined || row[column] === "" ? null : `${column}: ${cellText(row[column], locale)}`;
+const cellLine = (row: Record<string, unknown>, column: string, locale: string | undefined, name = column): string | null =>
+  row[column] === null || row[column] === undefined || row[column] === "" ? null : `${name}: ${cellText(row[column], locale)}`;
 
-/** Lines shown on hover: the layer's name, the label, the colored value, then the popup columns. */
-const hoverLines = (row: Record<string, unknown>, layer: MapLayer, locale: string | undefined): string[] =>
-  [
-    layer.name ?? null,
+/** Lines shown on hover: the label, the colored value under the layer's name, then the popup columns. */
+const hoverLines = (row: Record<string, unknown>, layer: MapLayer, locale: string | undefined): string[] => {
+  const colored = layer.color === undefined || layer.color === layer.label ? null : cellLine(row, layer.color, locale, layer.name);
+  return [
+    colored === null ? (layer.name ?? null) : null,
     layer.label === undefined ? null : textOf(row[layer.label]),
-    layer.color === undefined || layer.color === layer.label ? null : cellLine(row, layer.color, locale),
-    ...(layer.popup ?? []).map((c) => cellLine(row, c, locale)),
+    colored,
+    ...(layer.popup ?? []).filter((c) => c !== layer.color && c !== layer.label).map((c) => cellLine(row, c, locale)),
   ].filter((l): l is string => !!l);
+};
 
 /** The row's [lng, lat], or null when either is missing, not a number, or out of range. */
 const positionOf = (row: Record<string, unknown>, layer: { latitude: string; longitude: string }): [number, number] | null => {
@@ -745,22 +748,6 @@ export const addMapLayers = async (
   // Areas first, then lines, then points, so that points stay on top.
   [...layers].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]).forEach((l) => l.add());
 
-  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
-  // Touch screens send no mousemove, so a tap shows the same lines.
-  const show = (e: MapLayerMouseEvent): void => {
-    const f = e.features?.[0];
-    const text = f ? hovers.get(f.layer.id)?.(f) : undefined;
-    if (!text) {
-      popup.remove();
-      return;
-    }
-    // The text comes from the data, so it is set as text, never as HTML. The popup is white in either theme.
-    const body = div("white-space:pre-line;font-size:12px;line-height:1.4;color:#171717", text);
-    popup.setLngLat(e.lngLat).setDOMContent(body).addTo(map);
-    // The popup opens under the finger: it must not take the pointer from the map, which would close it at once.
-    popup.getElement().style.pointerEvents = "none";
-  };
-  const leave = () => popup.remove();
   const ids = [...hovers.keys()];
   // The text of the topmost feature of each layer under the point. A row drawn by several map layers (a line and
   // its arrowhead) gives the same text once.
@@ -777,22 +764,13 @@ export const addMapLayers = async (
     }
     return [...texts];
   };
-  (popups ? ids : []).forEach((id) => {
-    map.on("mousemove", id, show);
-    map.on("click", id, show);
-    map.on("mouseleave", id, leave);
-  });
+  const forget = popups ? mapTooltip(map, maplibregl.Popup, tone).add(textAt) : undefined;
   return {
     layers: layers.map(({ add: _, ...l }) => l),
     bounds: union(boxes),
     textAt,
     remove: () => {
-      popup.remove();
-      ids.forEach((id) => {
-        map.off("mousemove", id, show);
-        map.off("click", id, show);
-        map.off("mouseleave", id, leave);
-      });
+      forget?.();
       [...added].reverse().forEach((id) => map.getLayer(id) && map.removeLayer(id));
       sources.forEach((id) => map.getSource(id) && map.removeSource(id));
     },

@@ -1,0 +1,38 @@
+// @vitest-environment jsdom
+import { expect, it } from "vitest";
+import { clauseInterval, clausePoints, Selection } from "@uwdata/mosaic-core";
+import { selectedLine } from "./selected.js";
+
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+it("names what is selected once, and lets it go", async () => {
+  const [town, year] = [Selection.single(), Selection.single()];
+  const both = Selection.intersect({ include: [town, year] });
+  const el = document.createElement("div");
+  const line = selectedLine(el);
+  expect(el.style.display).toBe("none");
+  line.show(true);
+  line.follow(new Map([["both", both], ["town", town], ["year", year]]));
+  expect(el.querySelector("button")).toBeNull();
+  let reset = 0;
+  year.update(clausePoints(["year"], [[2026]], { source: { element: el } as never }));
+  town.update(clausePoints(["code"], [["13113"]], { source: { describe: () => "Shibuya", reset: () => void reset++ } as never }));
+  await settle();
+  const chips = [...el.querySelectorAll("button")];
+  expect(chips.map((c) => c.textContent)).toEqual(["Shibuya×"]);
+  chips[0].click();
+  await settle();
+  expect(el.querySelector("button")).toBeNull();
+  expect(reset).toBeGreaterThan(0);
+  expect([town.clauses.length, both.clauses.length]).toEqual([0, 1]);
+});
+
+it("writes a range with its ends", async () => {
+  const span = Selection.single();
+  const el = document.createElement("div");
+  const line = selectedLine(el);
+  line.follow(new Map([["span", span]]));
+  span.update(clauseInterval("year", [2015, 2020.456], { source: {} }));
+  await settle();
+  expect(el.querySelector("button")?.textContent).toBe("2015 – 2020×");
+});

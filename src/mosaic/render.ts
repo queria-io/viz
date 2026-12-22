@@ -8,6 +8,7 @@ import {
   type ExecQueryRequest,
   type Param,
   type Selection,
+  isSelection,
 } from "@uwdata/mosaic-core";
 import { astToDOM, parseSpec } from "@uwdata/mosaic-spec";
 import { createAPIContext } from "@uwdata/vgplot";
@@ -17,6 +18,11 @@ import { queriaMap, type MapContext, type MapOptions, type SearchFn } from "../m
 import { queriaTable, type TableOptions } from "./table.js";
 import { queriaKpi, queriaValue, type KpiOptions } from "./kpi.js";
 import type { ValueOptions } from "./value.js";
+import { linkPlot, type FocusPlot } from "./focus.js";
+import { dropReplaced } from "./include.js";
+import type { PlotLink } from "./link.js";
+import { followingMenu } from "./menu.js";
+import { queriaRange, type RangeOptions } from "./range.js";
 import { keptSlider } from "./slider.js";
 import { argParams, argValues, declaredValue, isCompute, paramValue, tableStatements, type ComputeData, type ComputeFn, type ComputeTable } from "./compute.js";
 import { readersOf, usedData, withLook } from "./theme.js";
@@ -30,7 +36,7 @@ import { colorParts, type ColorPart, rangeSql, signedColors } from "./signs.js";
 type Spec = Record<string, unknown>;
 
 /** Mosaic's inputs, and the map, the KPI and the number in a sentence Queria adds as ones. */
-const INPUTS = new Set(["menu", "search", "slider", "table", "queriaMap", "kpi", "value"]);
+const INPUTS = new Set(["menu", "search", "slider", "range", "table", "queriaMap", "kpi", "value"]);
 
 export type DrawOptions = {
   connector: Connector;
@@ -69,7 +75,7 @@ const rowsOf = (table: unknown): Record<string, unknown>[] => (table as { toArra
 const frame = (): Promise<void> =>
   new Promise((done) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => done()) : setTimeout(done, 16)));
 
-type Target = { el: HTMLElement; spec: Spec; title?: string };
+type Target = { el: HTMLElement; spec: Spec; title?: string; link?: PlotLink };
 
 /** A document's Mosaic app: one coordinator and one set of Params, drawn into its elements a group of specs at a time. */
 export type DocApp = {
@@ -109,6 +115,8 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       table: (o: TableOptions) => queriaTable(coordinator, o, options.locale),
       kpi: (o: KpiOptions) => queriaKpi(coordinator, o, options.locale, active),
       value: (o: ValueOptions) => queriaValue(coordinator, o, options.locale, active),
+      menu: (o: Parameters<typeof followingMenu>[1]) => followingMenu(coordinator, o),
+      range: (o: RangeOptions) => queriaRange(coordinator, o),
       slider: (o: Parameters<typeof keptSlider>[1]) => keptSlider(coordinator, o),
     },
   });
@@ -214,16 +222,22 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       const { element } = await astToDOM(ast, { api, params: active } as never);
       fitPlots(element, options.onError);
       placePlotLegends(element);
+      if (first) dropReplaced(active, declared);
       if (first) setValues(active, values);
       first = false;
       const children = [...element.children] as HTMLElement[];
+      group.forEach(({ link }, i) => {
+        const selection = link && active.get(link.as);
+        const plot = (children[i]?.matches("div.plot") ? children[i] : children[i]?.querySelector("div.plot")) as (Element & { value?: FocusPlot }) | null;
+        if (link && isSelection(selection) && plot?.value) linkPlot(plot.value, { ...link, selection });
+      });
       group.forEach((t, i) => children[i] && (t.el.replaceChildren(children[i]), drawnInto.push(t.el)));
     };
     // The views that need no query of Queria's own are drawn at once. The others wait for their data to be made.
-    const looked = targets.map((t, i) => ({ el: t.el, spec: specs[i], raw: t.spec, title: t.title, waits: readsOwn(t.spec, isOrdered) }));
+    const looked = targets.map((t, i) => ({ el: t.el, spec: specs[i], raw: t.spec, title: t.title, link: t.link, waits: readsOwn(t.spec, isOrdered) }));
     await place(looked.filter((t) => !t.waits));
     const waiting = looked.filter((t) => t.waits);
-    await place(await Promise.all(waiting.map(async (t) => ({ el: t.el, spec: await own(t.raw, t.title) }))));
+    await place(await Promise.all(waiting.map(async (t) => ({ el: t.el, link: t.link, spec: await own(t.raw, t.title) }))));
     // When the data cannot be made, the views that read them have no rows: they say why instead of showing empty.
     const failed = await making.then(
       () => undefined,

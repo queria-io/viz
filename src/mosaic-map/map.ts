@@ -567,14 +567,18 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
     map.addSource(outline, { type: "geojson", data: shapeOf(undefined) });
     map.addLayer({ id: outline, type: "line", source: outline, layout: { "line-join": "round" }, paint: { "line-color": "#7846be", "line-width": 3 } });
   }
+  const nameOf = (row?: Record<string, unknown>): string | undefined => (m.label !== undefined && row?.[m.label] ? String(row[m.label]) : undefined);
   const drawShape = (row?: Record<string, unknown>): void => {
     if (m.mark === "geo") map.getSource<GeoJSONSource>(outline)?.setData(shapeOf(row?.[m.geometry as string]));
   };
   let selected: string | null = null;
+  let label: string | undefined;
   // The mark is not filtered by its own click in a crossfilter selection.
   const clients = new Set([client]);
   // Selection.reset() clears what was clicked, such as when a page closes what it showed for it.
   const source = {
+    // The name of the area or the row, where the mark has one
+    describe: () => label,
     reset: () => {
       selected = null;
       if (m.mark === "area") map.setFilter(outline, ["==", ["get", "code"], ""]);
@@ -623,6 +627,8 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
     if (m.mark === "area") {
       const tile = f ? String(f.properties.code) : null;
       selected = tile === null || tile === selected ? null : tile;
+      const code = selected === null ? undefined : client.byTile.get(selected);
+      label = nameOf(client.rows.find((r) => code !== undefined && String(r[m.code as string]) === String(code)));
       map.setFilter(outline, ["==", ["get", "code"], selected ?? ""]);
       selection.update(clausePoint(m.code as string, selected === null ? undefined : client.byTile.get(selected), { source, clients }));
       return;
@@ -636,6 +642,7 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
     const key = values ? keyOf(values) : null;
     selected = key === null || key === selected ? null : key;
     drawShape(selected === null ? undefined : row);
+    label = nameOf(row);
     selection.update(clausePoints(fields, selected === null || values === null ? null : [values], { source, clients }));
   });
 };
