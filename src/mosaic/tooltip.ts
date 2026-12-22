@@ -40,6 +40,20 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
   const tips = new Map<string, Tip>();
   let away = false;
   let box: HTMLElement | null = null;
+  // Where the pointer is, in the page: the tooltip stays next to it, as it moves within a mark too. Plot's point of
+  // the row (the end of a bar, the middle of a band) can be far from it.
+  let pointer: { x: number; y: number } | null = null;
+  let at: { x: number; y: number } | null = null;
+  const place = (): void => {
+    if (!box || !at) return;
+    const frame = element.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    const written = [...(element.closest(".queria-block") ?? element).querySelectorAll(WRITTEN)].filter((el) => !box?.contains(el)).map((el) => el.getBoundingClientRect());
+    const room = { left: 8, top: 8, width: clientWidth - 16, height: clientHeight - 16 };
+    const { left, top } = placeTooltip(pointer ?? { x: frame.left + at.x, y: frame.top + at.y }, box.getBoundingClientRect(), room, written);
+    box.style.left = `${left - frame.left}px`;
+    box.style.top = `${top - frame.top}px`;
+  };
   const draw = (): void => {
     const tip = away ? undefined : [...tips.values()].at(-1);
     box?.remove();
@@ -50,13 +64,8 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
     box.style.cssText = `${tooltipCss(tip.tone)};position:absolute;z-index:10;left:0;top:0`;
     box.append(tooltipBody(tip.lines, tip.tone));
     element.append(box);
-    const frame = element.getBoundingClientRect();
-    const { clientWidth, clientHeight } = document.documentElement;
-    const written = [...(element.closest(".queria-block") ?? element).querySelectorAll(WRITTEN)].filter((el) => !box?.contains(el)).map((el) => el.getBoundingClientRect());
-    const room = { left: 8, top: 8, width: clientWidth - 16, height: clientHeight - 16 };
-    const { left, top } = placeTooltip({ x: frame.left + tip.x, y: frame.top + tip.y }, box.getBoundingClientRect(), room, written);
-    box.style.left = `${left - frame.left}px`;
-    box.style.top = `${top - frame.top}px`;
+    at = { x: tip.x, y: tip.y };
+    place();
   };
   const tooltip: Tooltip = {
     show: (key, tip) => {
@@ -83,6 +92,14 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
     away = false;
     draw();
   };
+  const follow = (e: PointerEvent): void => {
+    pointer = { x: e.clientX, y: e.clientY };
+    place();
+  };
+  // Before Plot's own listeners, so that the tooltip it asks for is placed where this pointer is.
+  element.addEventListener("pointermove", follow, true);
+  element.addEventListener("pointerdown", follow, true);
+  element.addEventListener("pointerleave", () => (pointer = null));
   element.addEventListener("pointermove", back);
   element.addEventListener("pointerdown", back);
   // The page scrolls under a finger: what it passed over was not asked for.
