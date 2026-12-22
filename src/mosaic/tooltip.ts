@@ -1,10 +1,19 @@
 // Shows what Plot's tips say in the tooltip shared with maps. Plot finds the row under the pointer and formats its
 // values. This draws them. It only shows values: what a click selects is shown by the marks themselves. A finger does not
-// hover, so after a tap the tooltip stays until the selection is let go.
-import type { Tone } from "../render/look.js";
-import { placeTooltip, tooltipBody, tooltipCss, tooltipLines, type TooltipLine } from "../render/tooltip.js";
+// hover, so after a tap the tooltip stays until the selection is let go. With a mouse it stays beside the pointer. A finger
+// would cover it there, so after a tap it stands at the row.
+import { TONES, type Tone } from "../render/look.js";
+import { placeTooltip, type Side, tooltipBody, tooltipCss, tooltipLines, type TooltipLine } from "../render/tooltip.js";
 
-type Tip = { lines: TooltipLine[]; x: number; y: number; tone: Tone };
+type Tip = {
+  lines: TooltipLine[];
+  /** The row in the plot */
+  x: number;
+  y: number;
+  tone: Tone;
+  /** Whether the row is a point, which a ring shows as the tooltip may stand away from it */
+  dot?: boolean;
+};
 type Tooltip = {
   /** What the tip `key` points at now, or null. A plot with several tips calls this for each. */
   show: (key: string, tip: Tip | null) => void;
@@ -40,23 +49,44 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
   const tips = new Map<string, Tip>();
   let away = false;
   let box: HTMLElement | null = null;
+  let ring: HTMLElement | null = null;
+  let mouse: { x: number; y: number } | null = null;
+  let side: Side | undefined;
+  const shown = (): Tip | undefined => (away ? undefined : [...tips.values()].at(-1));
+  /** `moved`: the pointer moved within the row, so what is written around is not looked at again */
+  const place = (tip: Tip, moved = false): void => {
+    if (!box) return;
+    const frame = element.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    const room = { left: 8, top: 8, width: clientWidth - 16, height: clientHeight - 16 };
+    const written = moved
+      ? []
+      : [...(element.closest(".queria-block") ?? element).querySelectorAll(WRITTEN)].filter((el) => !box?.contains(el)).map((el) => el.getBoundingClientRect());
+    const placed = placeTooltip(mouse ?? { x: frame.left + tip.x, y: frame.top + tip.y }, box.getBoundingClientRect(), room, written, { last: side });
+    side = placed.side;
+    box.style.left = `${placed.left - frame.left}px`;
+    box.style.top = `${placed.top - frame.top}px`;
+  };
   const draw = (): void => {
-    const tip = away ? undefined : [...tips.values()].at(-1);
+    const tip = shown();
     box?.remove();
-    box = null;
-    if (!tip) return;
+    ring?.remove();
+    box = ring = null;
+    if (!tip) {
+      side = undefined;
+      return;
+    }
+    if (tip.dot) {
+      ring = document.createElement("div");
+      ring.style.cssText = `position:absolute;z-index:9;left:${tip.x - 7}px;top:${tip.y - 7}px;box-sizing:border-box;width:14px;height:14px;border-radius:50%;border:2px solid ${TONES[tip.tone].fg};pointer-events:none`;
+      element.append(ring);
+    }
     box = document.createElement("div");
     box.setAttribute("role", "tooltip");
     box.style.cssText = `${tooltipCss(tip.tone)};position:absolute;z-index:10;left:0;top:0`;
     box.append(tooltipBody(tip.lines, tip.tone));
     element.append(box);
-    const frame = element.getBoundingClientRect();
-    const { clientWidth, clientHeight } = document.documentElement;
-    const written = [...(element.closest(".queria-block") ?? element).querySelectorAll(WRITTEN)].filter((el) => !box?.contains(el)).map((el) => el.getBoundingClientRect());
-    const room = { left: 8, top: 8, width: clientWidth - 16, height: clientHeight - 16 };
-    const { left, top } = placeTooltip({ x: frame.left + tip.x, y: frame.top + tip.y }, box.getBoundingClientRect(), room, written);
-    box.style.left = `${left - frame.left}px`;
-    box.style.top = `${top - frame.top}px`;
+    place(tip);
   };
   const tooltip: Tooltip = {
     show: (key, tip) => {
@@ -74,14 +104,24 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
     },
   };
   element.style.position ||= "relative";
+  // Before Plot reads the event, so that a new row is drawn where the pointer is now
+  const follow = (e: PointerEvent): void => {
+    mouse = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
+  };
+  element.addEventListener("pointermove", follow, true);
+  element.addEventListener("pointerdown", follow, true);
   // Plot keeps its own tip after a press with a mouse, and then follows the pointer no more. A click selects
   // here, so Plot is told of every press as one by a finger, which it leaves alone.
   element.addEventListener("pointerdown", (e) => Object.defineProperty(e, "pointerType", { configurable: true, value: "touch" }), true);
   element.addEventListener("pointerdown", (e) => Reflect.deleteProperty(e, "pointerType"));
   const back = (): void => {
-    if (!away) return;
-    away = false;
-    draw();
+    if (away) {
+      away = false;
+      draw();
+      return;
+    }
+    const tip = shown();
+    if (tip) place(tip, true);
   };
   element.addEventListener("pointermove", back);
   element.addEventListener("pointerdown", back);

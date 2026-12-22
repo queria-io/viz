@@ -8,7 +8,7 @@ type Values = Spec & { channels: Record<string, Channel> };
 type Render = (index: unknown, scales: unknown, values: Values, dimensions: unknown, context: unknown) => SVGGElement;
 
 // Plot puts the tip in the page and moves it to its row in a microtask. Then its lines go to the tooltip of the plot.
-function toTooltip(group: SVGGElement, key: string, tone: Tone, svg: SVGSVGElement) {
+function toTooltip(group: SVGGElement, key: string, tone: Tone, svg: SVGSVGElement, dot: boolean) {
   const tooltip = tooltipOf(svg);
   if (!tooltip) return false;
   group.style.visibility = "hidden";
@@ -21,7 +21,7 @@ function toTooltip(group: SVGGElement, key: string, tone: Tone, svg: SVGSVGEleme
     const frame = svg.closest("div.plot")?.getBoundingClientRect();
     if (!(tip instanceof SVGGElement) || !frame) return;
     const at = tip.getScreenCTM?.();
-    tooltip.show(key, { lines: linesOf(group), x: (at?.e ?? 0) - frame.left, y: (at?.f ?? 0) - frame.top, tone });
+    tooltip.show(key, { lines: linesOf(group), x: (at?.e ?? 0) - frame.left, y: (at?.f ?? 0) - frame.top, tone, dot });
   });
   return true;
 }
@@ -85,7 +85,7 @@ function reader(plot: Spec, mark: Spec, tone: Tone, heading: boolean, labels: Re
     const copy: Values = { ...values, channels };
     if (heading) delete copy.title;
     const group = next(index, scales, copy, dimensions, context);
-    if (toTooltip(group, `${id}-${index.fi ?? 0}`, tone, context.ownerSVGElement)) return group;
+    if (toTooltip(group, `${id}-${index.fi ?? 0}`, tone, context.ownerSVGElement, /^(line|dot|area)/.test(String(mark.mark)))) return group;
     // A custom background may already pair with a custom plot text color.
     if (!mark.tip || typeof mark.tip !== "object" || !("fill" in mark.tip)) group.style.color = TONES[tone].fg;
     // Plot measures and places the tip in a microtask. Neither side may fit
