@@ -110,3 +110,25 @@ it("closes the tooltip with Escape and shows it again when the pointer moves", a
   doc.finalize();
   el.remove();
 });
+
+it("puts the tooltip next to the pointer, not at the row's point", async () => {
+  const el = document.createElement("div");
+  const spec = { width: 480, height: 240, plot: [{ mark: "barX", data: [{ age: "a", n: 100 }], x: "n", y: "age" }] };
+  const doc = await renderDoc(el, { blocks: [{ type: "spec", id: "chart", spec }] }, { locale: "ja" });
+  try {
+    await doc.settled();
+    const svg = el.querySelector("svg");
+    const bar = svg?.querySelector("g[aria-label=bar] rect");
+    if (!svg || !bar) throw Error(el.textContent ?? "Missing mark");
+    // 20px above the middle of the bar, where Plot puts the row's point.
+    const clientX = Number(bar.getAttribute("x")) + Number(bar.getAttribute("width")) / 2;
+    const clientY = Number(bar.getAttribute("y")) + Number(bar.getAttribute("height")) / 2 - 20;
+    svg.dispatchEvent(new MouseEvent("pointermove", { clientX, clientY, bubbles: true }));
+    await new Promise(requestAnimationFrame);
+    const box = el.querySelector<HTMLElement>('[role="tooltip"]');
+    // jsdom measures every box as empty, so the tooltip goes below the point it is placed at, 14px down.
+    expect(box?.style.top).toBe(`${clientY + 14}px`);
+  } finally {
+    doc.finalize();
+  }
+});
