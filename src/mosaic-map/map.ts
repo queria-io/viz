@@ -3,7 +3,7 @@
 import { clauseIntervals, clausePoint, clausePoints, isParam, isSelection, MosaicClient, Param, Selection } from "@uwdata/mosaic-core";
 import { type FilterExpr, avg, column, count, first, last, max, median, min, mode, Query, stddev, sum, variance, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, mapStyleUrl, type AddedMapLayer, type AreaLevel, type MapLayer } from "./layers.js";
+import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, mapStyleUrl, type AddedMapLayer, type AreaLevel, type Basemap, type MapLayer } from "./layers.js";
 import type { MapColors } from "./palette.js";
 import type { Tone } from "./tone.js";
 import type { Palette } from "./palette.js";
@@ -74,16 +74,17 @@ export type MapOptions = {
   latitude?: number;
   longitude?: number;
   zoom?: number;
+  /** The map under the data. By default `minimal` under colored areas, shapes or squares, and `standard` otherwise. */
+  basemap?: Basemap;
+  /** Layers of maps.queria.io between the base map and the marks, from the bottom: tables of Queria, or parts of the base map (road, railway, building, landmark) */
+  layers?: readonly string[];
 };
 
-/** The layer of the base map with the icons and names of stations */
-const STATIONS = "queria-landmark-station";
-
-/** Whether a map shows the stations of the base map. Over colored areas, their icons hide the colors. */
-export const showsStations = (entries: MapOptions["entries"]): boolean => {
+/** The base map of a map that names none. Roads and stations would hide the colors of areas. */
+export const defaultBasemap = (entries: MapOptions["entries"]): Basemap => {
   const marks = entries.flatMap((e) => ("mark" in e && e.visible !== false ? [e] : []));
   const covers = (m: MapMark): boolean => m.mark === "area" || m.mark === "grid" || (m.mark === "geo" && m.fill !== undefined);
-  return marks.some((m) => m.mark === "dot") || !marks.some(covers);
+  return marks.some(covers) ? "minimal" : "standard";
 };
 
 /** How a map finds the document's Params and Selections, and how it looks. */
@@ -214,10 +215,10 @@ class MapView {
   private async start(): Promise<MapLibreMap> {
     const maplibregl = await loadMaplibre();
     linkCss(maplibregl.getVersion());
-    const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4 } = this.options;
+    const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4, basemap = defaultBasemap(this.options.entries), layers } = this.options;
     const map = new maplibregl.Map({
       container: this.element,
-      style: mapStyleUrl(this.ctx.tone, this.ctx.mapKey),
+      style: mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers }),
       center: [longitude, latitude],
       zoom,
       cooperativeGestures: this.ctx.cooperativeGestures ?? false,
@@ -225,7 +226,6 @@ class MapView {
     this.ctx.maps?.push(map);
     new ResizeObserver(() => map.resize()).observe(this.element);
     await new Promise<void>((done) => map.once("style.load", () => done()));
-    if (!showsStations(this.options.entries) && map.getLayer(STATIONS)) map.setLayoutProperty(STATIONS, "visibility", "none");
     map.resize();
     this.current = map;
     return map;

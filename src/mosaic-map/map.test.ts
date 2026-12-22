@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { type MapMark, rowsTable, showsStations } from "./map.js";
+import { type MapMark, rowsTable, defaultBasemap } from "./map.js";
 
 describe("rowsTable", () => {
   test("reads rows like a query's result", () => {
@@ -11,11 +11,9 @@ describe("rowsTable", () => {
   });
 });
 
-it("hides the stations of the base map over colored areas, unless the map has points", () => {
+it("puts colored areas on the minimal base map, and points on the standard one", () => {
   const mark = (name: string) => ({ mark: name, data: { from: "t" } }) as unknown as MapMark;
   const [area, dot, geo] = ["area", "dot", "geo"].map(mark);
-  expect(showsStations([area])).toBe(false);
-  expect(showsStations([area, dot])).toBe(true);
-  expect(showsStations([geo])).toBe(true);
-  expect(showsStations([{ ...geo, fill: "population" } as MapMark])).toBe(false);
+  expect([[area], [area, dot], [{ ...geo, fill: "population" } as MapMark]].map(defaultBasemap)).toEqual(["minimal", "minimal", "minimal"]);
+  expect([[dot], [geo], []].map(defaultBasemap)).toEqual(["standard", "standard", "standard"]);
 });

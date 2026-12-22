@@ -165,6 +165,10 @@ describe("lines", () => {
 describe("mapStyleUrl", () => {
   it("adds the key when there is one", () => {
     expect(mapStyleUrl("dark")).toBe("https://maps.queria.io/v1/styles/dark.json");
-    expect(mapStyleUrl("light", "a b")).toBe("https://maps.queria.io/v1/styles/light.json?key=a%20b");
+    expect(mapStyleUrl("light", "a b")).toBe("https://maps.queria.io/v1/styles/light.json?key=a+b");
+    expect(mapStyleUrl("dark", undefined, { basemap: "minimal", layers: ["road", "nlftp.hazard.flood_inundation_areas"] })).toBe(
+      "https://maps.queria.io/v1/styles/minimal-dark.json?layers=road%2Cnlftp.hazard.flood_inundation_areas",
+    );
+    expect(mapStyleUrl("dark", undefined, { basemap: "photo" })).toBe("https://maps.queria.io/v1/styles/minimal-photo.json");
   });
 });
