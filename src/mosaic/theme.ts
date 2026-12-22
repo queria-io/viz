@@ -1,7 +1,7 @@
 // Queria's look for Mosaic specs, laid over the spec before Mosaic reads it: gray marks, the Queria purple for what
 // is highlighted, blue for amounts and red to blue around 0 for signs, the page's font, and number formats by name. Offset bar labels in dark charts get a contrast check.
-import { DIVERGING, mix, RAMP } from "../mosaic-map/palette.js";
-import { TONES, type Tone } from "../render/look.js";
+import { DIVERGING, mix, RAMP, RAMP_DARK } from "../mosaic-map/palette.js";
+import { ROLES, TONES, type Tone } from "../render/look.js";
 import { tipOptions } from "./tip.js";
 import { isColor } from "./signs.js";
 
@@ -118,10 +118,10 @@ const withFormats = (o: Spec, locale?: string): Spec =>
  * scale ("colorScale": "diverging" or "colorPivot"). Plot reads interpolate only for numbers, so categories keep
  * Plot's colors. A spec that sets its own colors keeps them.
  */
-const numberColors = (spec: Spec): Spec => {
+const numberColors = (spec: Spec, tone: Tone): Spec => {
   if (["colorScheme", "colorRange", "colorInterpolate"].some((k) => k in spec)) return {};
   const diverging = "colorPivot" in spec || (typeof spec.colorScale === "string" && spec.colorScale.startsWith("diverging"));
-  const stops = diverging ? DIVERGING : RAMP;
+  const stops = diverging ? DIVERGING : tone === "dark" ? RAMP_DARK : RAMP;
   return { colorInterpolate: (t: number) => mix(stops, Math.min(1, Math.max(0, t))) };
 };
 
@@ -210,15 +210,29 @@ const colorLabel = (spec: Spec): Spec => {
 };
 
 /**
+ * The colors named by role, "var(--queria-main)" or "var(--queria-main, #3460fb)", as the colors of the tone. They are
+ * written into the spec, so that images of a plot have them too. Rows given in place of a table are left as they are.
+ */
+export const withRoles = (v: unknown, tone: Tone): unknown => {
+  if (typeof v === "string") {
+    const role = /^var\(--queria-([a-z-]+)\s*(,.*)?\)$/.exec(v.trim())?.[1];
+    return role !== undefined && role in ROLES[tone] ? ROLES[tone][role as keyof (typeof ROLES)["light"]] : v;
+  }
+  if (Array.isArray(v)) return v.map((x) => withRoles(x, tone));
+  return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "data" ? x : withRoles(x, tone)])) : v;
+};
+
+/**
  * The spec in Queria's look. Plots get gray marks (purple where a highlight follows), a legend for colors by a column,
  * the page's font and muted axes;
  * formats named by FORMATS become functions; the map component becomes the input Queria draws it with.
  */
-export const withLook = (spec: Spec, options: LookOptions = {}): Spec => {
+export const withLook = (named: Spec, options: LookOptions = {}): Spec => {
   const { tone = "light", font = "system-ui, sans-serif", locale } = options;
+  const spec = withRoles(named, tone) as Spec;
   if (Array.isArray(spec.plot)) {
     const style = { fontFamily: font, fontSize: "14px", color: TONES[tone].muted, background: "transparent" };
-    return { ...numberColors(spec), ...colorLabel(spec), ...bottomMargin(spec), ...gridOf(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec, spec.plot, options)) };
+    return { ...numberColors(spec, tone), ...colorLabel(spec), ...bottomMargin(spec), ...gridOf(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...withFormats(spec, locale), style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: withLegend(lookOfPlot(spec, spec.plot, options)) };
   }
   if (Array.isArray(spec.map)) {
     const { map, ...attributes } = spec;

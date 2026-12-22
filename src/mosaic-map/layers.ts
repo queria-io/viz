@@ -4,7 +4,7 @@ import type { Tone } from "./tone.js";
 
 /** Rows as objects */
 export type Rows = readonly Record<string, unknown>[];
-import { DIVERGING, LAYER_COLORS, LINE_RAMP, mix, OTHER, type Palette, PALETTES, RAMP, SERIES } from "./palette.js";
+import { DIVERGING, LAYER_COLORS, LINE_RAMP, mix, OTHER, type Palette, PALETTES, RAMP, RAMP_DARK, SERIES } from "./palette.js";
 
 export type AreaLevel = "prefecture" | "city" | "small_area";
 
@@ -207,7 +207,7 @@ export const colorScale = (
   // One value tells nothing apart: the rows take the layer's color, without a ramp in the legend.
   if (min === max) return { colors: rows.map(() => fixed), positions: null, legend: null };
   // A ramp the author picked (a palette) keeps numbers with a sign on that ramp, unless the scale asks for red to blue.
-  const ownRamp = ramp !== RAMP && ramp !== LINE_RAMP;
+  const ownRamp = ramp !== RAMP && ramp !== RAMP_DARK && ramp !== LINE_RAMP;
   if (scale === "diverging" || (scale === undefined && !ownRamp && min < 0 && max > 0)) return divergingScale(column, nums, sorted, ends);
   const log = scale === "log" ? min > 0 : scale === undefined && isSkewed(sorted);
   const at = log ? Math.log : (v: number) => v;
@@ -407,11 +407,11 @@ export const layerKind = (layer: MapLayer, rows: Rows): LayerKind => {
 const LINE_WIDTH = { fixed: 3, min: 1, max: 5 };
 
 /** Where the layer stands among the layers drawn together, for its color without a color column. */
-type LayerContext = { index?: number; locale?: string; bbox?: Record<string, Bbox> | null };
+type LayerContext = { index?: number; locale?: string; tone?: Tone; bbox?: Record<string, Bbox> | null };
 
 /** The colors, ramp positions and legend of a layer's rows. */
-const layerColors = (layer: MapLayer, rows: Rows, { index = 0, locale, bbox = null }: LayerContext) => {
-  const ramp = layer.palette ? PALETTES[layer.palette] : layerKind(layer, rows) === "line" ? LINE_RAMP : RAMP;
+const layerColors = (layer: MapLayer, rows: Rows, { index = 0, locale, tone, bbox = null }: LayerContext) => {
+  const ramp = layer.palette ? PALETTES[layer.palette] : layerKind(layer, rows) === "line" ? LINE_RAMP : tone === "dark" ? RAMP_DARK : RAMP;
   const fixed = layer.palette ? PALETTES[layer.palette][1] : LAYER_COLORS[index % LAYER_COLORS.length];
   return { fixed, ...colorScale(rows, layer.color, (i) => isPlaced(layer, rows[i], bbox), { scale: layer.scale, ramp, fixed, locale, ends: layer.ends, domain: layer.domain }) };
 };
@@ -574,6 +574,8 @@ export type MapLayerRows = { layer: MapLayer; rows: Rows; id?: string; index?: n
 export type AddedMapLayer = LegendEntry & { id: string; error: string | null };
 
 export type AddMapLayersOptions = {
+  /** Light or dark basemap: on a dark one, larger amounts are brighter. Light by default. */
+  tone?: Tone;
   /**
    * Add the layers under these layers of the map: areas under `fill`, lines and points under `point`. By default
    * areas go under the first label of the base map, so place names stay readable, and lines and points on top.
@@ -602,7 +604,7 @@ const HEAD: FilterSpecification = ["all", ["==", "$type", "Polygon"], ["has", "h
 export const addMapLayers = async (
   map: MapLibreMap,
   entries: MapLayerRows[],
-  { below = {}, locale = map.getContainer().closest("[lang]")?.getAttribute("lang") || undefined, popups = true }: AddMapLayersOptions = {},
+  { below = {}, tone, locale = map.getContainer().closest("[lang]")?.getAttribute("lang") || undefined, popups = true }: AddMapLayersOptions = {},
 ): Promise<{ layers: AddedMapLayer[]; bounds: Bbox | null; remove: () => void; textAt: (point: PointLike) => string[] }> => {
   const maplibregl = await loadMaplibre();
   const index = entries.some((e) => "area" in e.layer) ? await styleBboxIndex(map) : null;
@@ -620,7 +622,7 @@ export const addMapLayers = async (
   const byProperty = (f: { properties: Record<string, unknown> }) => f.properties.hover as string | undefined;
   const layers = entries.map(({ layer, rows, ...entry }, i): AddedMapLayer & { add: () => void } => {
     const id = entry.id ?? `${ROWS_LAYER}-${i}`;
-    const context = { index: entry.index ?? i, locale };
+    const context = { index: entry.index ?? i, locale, tone };
     const kind = layerKind(layer, rows);
     const { fixed, legend } = layerColors(layer, rows, { ...context, bbox: index });
     const base = { id, name: layer.name, kind, color: fixed, legend: layer.legend === false ? null : legend, ...(layer.legend === false && { hidden: true }) };

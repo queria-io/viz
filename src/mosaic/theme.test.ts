@@ -137,3 +137,11 @@ describe("jaTicks", () => {
     expect(times.map((v, i) => jaTicks(v, i, times))).toEqual(["18:00\n12月8日", "0:00\n12月9日", "6:00"]);
   });
 });
+
+it("writes the colors named by role in the colors of the tone, and leaves rows as they are", () => {
+  const spec = { plot: [{ mark: "barX", data: [{ c: "var(--queria-main)" }], fill: "var(--queria-main, #3460fb)" }], colorRange: ["var(--queria-quiet)", "var(--other)"] };
+  const drawn = (tone: "light" | "dark") => withLook(spec, { tone }) as { plot: Record<string, unknown>[]; colorRange: string[] };
+  expect([drawn("light").plot[0].fill, drawn("dark").plot[0].fill]).toEqual(["#3460fb", "#7096f8"]);
+  expect(drawn("dark").colorRange).toEqual(["#55555e", "var(--other)"]);
+  expect(drawn("dark").plot[0].data).toEqual([{ c: "var(--queria-main)" }]);
+});

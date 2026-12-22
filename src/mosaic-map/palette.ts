@@ -10,6 +10,8 @@ export const OTHER = "#9ca3af";
  * 0.6 opacity.
  */
 export const RAMP = ["#c6dbef", "#9ecae1", "#6baed6", "#3182bd", "#08519c"] as const;
+/** The ramp for amounts on a dark page: more is brighter, so that the largest amounts stand out from the background. */
+export const RAMP_DARK = ["#1f3a5f", "#2a5a94", "#3f83cf", "#7fb5ee", "#d3e7ff"] as const;
 /**
  * The ramp for numbers with a sign, such as a change or a net inflow: red below zero, white at zero, blue above.
  * Red and blue stay apart for color vision deficiencies (red reads as brown).

@@ -419,7 +419,7 @@ class LayerClient extends MosaicClient {
       const name = channelName(m.fill);
       if (this.domain === undefined && name !== undefined && table.numRows > 0) this.domain = domainOf(Array.from(table.getChild(name)?.toArray() ?? []));
       this.deck ??= new DeckPoints(map, this.id);
-      this.added = await this.deck.draw(table, this.layer() as DotLayer, { index: this.index, locale: this.view.ctx.locale });
+      this.added = await this.deck.draw(table, this.layer() as DotLayer, { index: this.index, locale: this.view.ctx.locale, tone: this.view.ctx.tone });
       // Set once deck.gl draws the table: until then, a picked index is of the points drawn before.
       this.points = table;
       this.view.drawLegend();
@@ -448,7 +448,7 @@ class LayerClient extends MosaicClient {
     }
     if (m.mark === "area") this.byTile = new Map(rows.map((r) => [areaCode(m.area as AreaLevel, r[m.code as string]) ?? "", r[m.code as string]]));
     this.rows = rows;
-    this.added = await addMapLayers(map, [{ layer, rows, id: this.id, index: this.index }], { locale: this.view.ctx.locale });
+    this.added = await addMapLayers(map, [{ layer, rows, id: this.id, index: this.index }], { locale: this.view.ctx.locale, tone: this.view.ctx.tone });
     this.view.drawLegend();
     // Areas are drawn from the boundary tiles, which have no tiles below their source's minzoom.
     const minZoom = m.mark === "area" ? (map.getSource(boundarySource(m.area as AreaLevel))?.minzoom ?? 0) : 0;

@@ -73,3 +73,41 @@ it("uses fallback text without leaking query errors into metadata", async () => 
     error.mockRestore();
   }
 });
+
+it("draws figures and numbers of the grid layout on cards, and not text or inputs that filter", async () => {
+  const el = document.createElement("div");
+  const place = { x: 0, y: 0, w: 6, h: 4 };
+  const plot = { plot: [{ mark: "dot", data: [{ a: 1 }], x: "a" }] };
+  const blocks = [
+    { type: "spec" as const, id: "plot", place, spec: plot },
+    { type: "spec" as const, id: "menu", place, spec: { input: "menu", options: ["a"] } },
+    { type: "text" as const, id: "text", place, markdown: "a" },
+  ];
+  const connector = { query: async () => undefined } as unknown as Connector;
+  const cards = () => [...el.querySelectorAll<HTMLElement>(".queria-card")].map((b) => b.dataset.block);
+  const grid = await renderDoc(el, { layout: "grid", blocks }, { connector });
+  expect(cards()).toEqual(["plot"]);
+  grid.finalize();
+  const flow = await renderDoc(el, { layout: "flow", blocks }, { connector });
+  expect(cards()).toEqual([]);
+  flow.finalize();
+});
+
+it("leaves room for the card, the title and what the page adds under a plot", async () => {
+  const el = document.createElement("div");
+  const spec = { plot: [{ mark: "dot", data: [{ a: 1 }], x: "a" }] };
+  const view = await renderDoc(el, { layout: "grid", blocks: [{ type: "spec", id: "p", title: "T", place: { x: 0, y: 0, w: 6, h: 4 }, spec }] }, { reserve: () => 28 });
+  await view.settled();
+  // 4 rows of 64px and 3 gaps of 12px, without 24px of the card, 32px of the title and 28px reserved
+  expect(el.querySelector("svg")?.getAttribute("height")).toBe("208");
+  view.finalize();
+});
+
+it("shows a description under the title with its values", async () => {
+  const el = document.createElement("div");
+  const query = async ({ type }: { type: string }) => (type === "exec" ? undefined : tableToIPC(tableFromArrays({ value: [42] }), { format: "stream" }));
+  const view = await renderDoc(el, { blocks: [{ type: "text", id: "a", title: "T", description: "At most :value{from=t value=n unit=%}", markdown: "" }] }, { locale: "en", connector: { query } as Connector });
+  await view.settled();
+  expect(el.querySelector(".queria-block-description")?.textContent).toBe("At most 42%");
+  view.finalize();
+});

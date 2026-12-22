@@ -1,7 +1,7 @@
 // Documents of version 3: Mosaic's data and params shared by blocks laid out in reading order or on a grid.
 import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
-import { fontOf, toneOf, type Tone } from "../render/look.js";
+import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
 import { bytesOf, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, type Recorded } from "./connector.js";
 import type { ComputeData, ComputeFn } from "./compute.js";
 import type { SearchFn } from "../mosaic-map/map.js";
@@ -14,7 +14,14 @@ type Spec = Record<string, unknown>;
 /** Where a block sits on the 12 columns of the grid layout, in columns and rows of 64px. */
 export type Place = { x: number; y: number; w: number; h: number };
 
-type BlockBase = { id: string; title?: string; tab?: string; place?: Place };
+type BlockBase = {
+  id: string;
+  title?: string;
+  /** What to read from the block, in a line under its title. Takes `:value[text]{...}` directives as text does. */
+  description?: string;
+  tab?: string;
+  place?: Place;
+};
 
 /** A block of a document: a Mosaic spec (a plot, an input, a map, a table or their concat), text, or an image. */
 export type DocBlock = BlockBase &
@@ -58,6 +65,8 @@ export type RenderDocOptions = {
   text?: (markdown: string, el: HTMLElement, values: readonly HTMLElement[]) => void;
   /** Resolve title and description directives with the views. Called with plain text after the first draw and on changes. */
   onMetadata?: (metadata: { title: string; description: string }) => void;
+  /** Height in pixels to leave free under a block of the grid layout, such as for a line the page adds. */
+  reserve?: (block: DocBlock) => number;
   /** Zoom maps with Ctrl and the wheel only, so the page scrolls past them. */
   cooperativeGestures?: boolean;
   /** The API key that maps.queria.io counts the maps' loads against. Without one, the trial limit per IP address applies. */
@@ -83,6 +92,48 @@ export type RenderedDoc = {
 /** Rows of the grid layout, in pixels */
 export const ROW_HEIGHT = 64;
 const GAP = 12;
+/** Room between the edge of a card of the grid layout and what it holds, in pixels: top and bottom, left and right */
+const PAD = { y: 12, x: 16 };
+
+/** Whether a block of the grid layout is drawn on a card: figures and numbers are, while text and inputs that filter are not */
+const isCard = (block: DocBlock): boolean => block.type === "image" || (block.type === "spec" && !["menu", "search", "slider"].includes(String(block.spec.input)));
+
+// The page can set --queria-card, --queria-card-border and --queria-tab-accent to its own colors.
+const styleOf = (tone: Tone): string => {
+  const { fg, muted, accent } = TONES[tone];
+  const { card } = ROLES[tone];
+  const [line, field, credit] = tone === "dark" ? ["#3d3d44", "#35353b", "rgba(23,23,23,.85)"] : ["#e4e4e8", "#ffffff", "rgba(255,255,255,.9)"];
+  const border = `var(--queria-card-border,${line})`;
+  return `
+.queria-doc.queria-${tone} .queria-card{box-sizing:border-box;padding:${PAD.y - 1}px ${PAD.x - 1}px;border:1px solid ${border};border-radius:10px;background:var(--queria-card,${card})}
+.queria-doc.queria-${tone} .queria-block-description{margin:-4px 0 8px;font-size:13px;line-height:1.5;color:${muted}}
+.queria-doc.queria-${tone} .queria-block-description b{color:${fg};font-weight:600}
+.queria-doc.queria-${tone} .queria-card .queria-map{border-radius:6px;overflow:hidden}
+.queria-doc.queria-${tone} .maplibregl-ctrl-attrib{background:${credit};color:${muted}}
+.queria-doc.queria-${tone} .maplibregl-ctrl-attrib a{color:inherit}
+${tone === "dark" ? ".queria-doc.queria-dark .maplibregl-ctrl-attrib-button{filter:invert(1)}" : ""}
+.queria-doc.queria-${tone} .queria-tabs{display:flex;gap:4px;border-bottom:1px solid ${border}}
+.queria-doc.queria-${tone} .queria-tabs button{margin-bottom:-1px;padding:8px 14px;border:0;border-bottom:2px solid transparent;background:none;color:${muted};font:inherit;font-size:15px;cursor:pointer}
+.queria-doc.queria-${tone} .queria-tabs button:hover{color:${fg}}
+.queria-doc.queria-${tone} .queria-tabs button[aria-selected=true]{border-bottom-color:var(--queria-tab-accent,${accent});color:${fg};font-weight:600}
+.queria-doc.queria-${tone} .input{color-scheme:${tone};font-size:14px}
+.queria-doc.queria-${tone} .input label{margin-right:10px;color:${muted}}
+.queria-doc.queria-${tone} .input select,.queria-doc.queria-${tone} .input input[type=text]{height:34px;padding:0 10px;border:1px solid ${border};border-radius:8px;background:${field};color:${fg};font:inherit}
+.queria-doc.queria-${tone} .input input[type=range]{width:min(260px,50%);margin:0 10px 0 0;vertical-align:middle;accent-color:var(--queria-tab-accent,${accent})}
+.queria-doc-grid.queria-${tone} .queria-block:not(.queria-card) .input{display:flex;align-items:center;min-height:${ROW_HEIGHT}px}`;
+};
+
+/** Add the styles of a tone to the page, or the shadow root, that holds the element. They are added once. */
+const addStyles = (el: HTMLElement, tone: Tone): void => {
+  const root = el.getRootNode();
+  const host = root instanceof ShadowRoot ? root : document.head;
+  const id = `queria-doc-${tone}`;
+  if (!host.querySelector(`style[data-queria="${id}"]`)) {
+    const style = Object.assign(document.createElement("style"), { textContent: styleOf(tone) });
+    style.dataset.queria = id;
+    host.append(style);
+  }
+};
 
 const div = (style = "", className = ""): HTMLDivElement => Object.assign(document.createElement("div"), { style, className });
 
@@ -135,19 +186,29 @@ const metadataSlots = (doc: Doc, notify: NonNullable<RenderDocOptions["onMetadat
 };
 
 /** The block's frame, the element its content goes in, and the numbers in its text. */
-const frame = (block: DocBlock, text: RenderDocOptions["text"]) => {
-  const box = div("min-width:0", "queria-block");
+const frame = (block: DocBlock, text: RenderDocOptions["text"], card: boolean) => {
+  const box = div("min-width:0", card ? "queria-block queria-card" : "queria-block");
   box.dataset.block = block.id;
   if (block.title) {
     const h = Object.assign(document.createElement("h3"), { textContent: block.title, className: "queria-block-title" });
     h.style.cssText = "margin:0 0 8px;font-size:15px;font-weight:600";
     box.append(h);
   }
+  const described = block.description ? valueSlots(block.description) : [];
+  if (block.description) {
+    const p = Object.assign(document.createElement("p"), { className: "queria-block-description" });
+    p.append(...splitTextValues(block.description, (i) => {
+      const b = document.createElement("b");
+      b.append(described[i].el);
+      return b;
+    }));
+    box.append(p);
+  }
   const body = div("min-width:0");
   box.append(body);
-  const values = block.type === "text" ? valueSlots(block.markdown) : [];
+  const written = block.type === "text" ? valueSlots(block.markdown) : [];
   if (block.type === "text") {
-    const els = values.map((v) => v.el);
+    const els = written.map((v) => v.el);
     if (text) text(block.markdown, body, els);
     else Object.assign(body.style, { whiteSpace: "pre-line" }), body.append(...splitTextValues(block.markdown, (i) => els[i]));
   } else if (block.type === "image" && SAFE_SRC.test(block.src)) {
@@ -156,7 +217,7 @@ const frame = (block: DocBlock, text: RenderDocOptions["text"]) => {
     if (block.height) img.height = block.height;
     body.append(img);
   }
-  return { box, body, values };
+  return { box, body, values: [...described, ...written] };
 };
 
 /** A spec sized to its slot: a plot or a map without a size takes the slot's width and, on the grid, its height. */
@@ -177,11 +238,12 @@ const tabOf = (doc: Doc, block: DocBlock): string | undefined => (doc.tabs?.leng
  * Lay out the blocks: in reading order (flow) or on 12 columns (grid). Tabs show the blocks of one tab at a time, and
  * `onShow` is called when a tab is shown.
  */
-const layout = (el: HTMLElement, doc: Doc, text: RenderDocOptions["text"], onShow: (tab: string) => void) => {
+const layout = (el: HTMLElement, doc: Doc, tone: Tone, text: RenderDocOptions["text"], onShow: (tab: string) => void) => {
   const grid = doc.layout === "grid";
-  const root = div("display:flex;flex-direction:column;gap:16px", `queria-doc queria-doc-${grid ? "grid" : "flow"}`);
+  const root = div("display:flex;flex-direction:column;gap:16px", `queria-doc queria-doc-${grid ? "grid" : "flow"} queria-${tone}`);
+  addStyles(el, tone);
   el.replaceChildren(root);
-  const frames = doc.blocks.map((b) => ({ block: b, ...frame(b, text) }));
+  const frames = doc.blocks.map((b) => ({ block: b, ...frame(b, text, grid && isCard(b)) }));
   const tabs = doc.tabs ?? [];
   const panes = new Map<string | undefined, HTMLDivElement>();
   const pane = (tab: string | undefined): HTMLDivElement => {
@@ -196,14 +258,14 @@ const layout = (el: HTMLElement, doc: Doc, text: RenderDocOptions["text"], onSho
     return p;
   };
   if (tabs.length > 0) {
-    const bar = div("display:flex;gap:4px;border-bottom:1px solid currentColor", "queria-tabs");
+    const bar = div("", "queria-tabs");
     root.prepend(bar);
     const show = (id: string) => {
       panes.forEach((p, tab) => (p.style.display = tab === undefined || tab === id ? (grid ? "grid" : "flex") : "none"));
       [...bar.children].forEach((b) => b.setAttribute("aria-selected", String((b as HTMLElement).dataset.tab === id)));
     };
     tabs.forEach((t) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", textContent: t.title, style: "padding:6px 10px;background:none;border:0;cursor:pointer;color:inherit" });
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: t.title });
       b.dataset.tab = t.id;
       b.setAttribute("role", "tab");
       b.onclick = () => (show(t.id), onShow(t.id));
@@ -242,7 +304,7 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   const tone = options.theme ?? toneOf(style.color);
   const font = fontOf(style.fontFamily) ?? "system-ui, sans-serif";
   const locale = options.locale ?? (el.closest("[lang]")?.getAttribute("lang") || undefined);
-  const frames = layout(el, doc, options.text, (tab) => showTab(tab));
+  const frames = layout(el, doc, tone, options.text, (tab) => showTab(tab));
   const root = el.firstElementChild;
   const specs = frames.filter((f): f is typeof f & { block: { type: "spec"; spec: Spec } } => f.block.type === "spec");
   // The numbers in the text are value inputs of the same coordinator, so they change with the views.
@@ -250,8 +312,17 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   const metadata = options.onMetadata && metadataSlots(doc, options.onMetadata);
   const header = metadata ? valueTargets(metadata) : [];
   const read = [...specs.map((f) => f.block.spec), ...frames.flatMap(valueTargets).map((t) => t.spec), ...header.map((t) => t.spec)];
-  const target = ({ block, body }: (typeof specs)[number]) => {
-    const height = doc.layout === "grid" && block.place ? block.place.h * ROW_HEIGHT + (block.place.h - 1) * GAP - (block.title ? 32 : 0) : null;
+  // The height left for the figure: the block's rows without the card's room, its title and its description, which can wrap.
+  const roomOf = (block: DocBlock, { h }: Place, box: HTMLElement): number => {
+    const above = box.querySelector<HTMLElement>(":scope > .queria-block-description");
+    const inset = isCard(block) ? 2 * PAD.y : 0;
+    return h * ROW_HEIGHT + (h - 1) * GAP - inset - (block.title ? 32 : 0) - (above ? above.offsetHeight + 4 : 0) - (options.reserve?.(block) ?? 0);
+  };
+  const target = ({ block, box, body }: (typeof specs)[number]) => {
+    const height = doc.layout === "grid" && block.place ? roomOf(block, block.place, box) : null;
+    // Numbers have a height of their own: they stand in the middle of the card.
+    const numbers = block.spec.input === "kpi" || (Array.isArray(block.spec.hconcat) && block.spec.hconcat.some((s: Spec) => s.input === "kpi"));
+    if (height !== null && numbers) Object.assign(body.style, { minHeight: `${height}px`, display: "grid", alignItems: "center" });
     return { el: body, title: block.title, spec: sized(block.spec, body.clientWidth, height) };
   };
   // A tab's blocks are drawn the first time it is shown: the data only its blocks read are not queried until then.
