@@ -138,7 +138,7 @@ describe("geometriesBounds", () => {
 describe("hover", () => {
   it("shows the name, the label, the value in the locale and the popup columns", () => {
     const data = pointFeatures([{ x: 139, y: 35, n: "a", p: 1234.5, memo: "m", empty: "" }], { latitude: "y", longitude: "x", label: "n", color: "p", name: "店", popup: ["memo", "empty"] }, { locale: "de" });
-    expect(data.features[0].properties?.hover).toBe("店\na\np: 1.234,5\nmemo: m");
+    expect(data.features[0].properties?.hover).toBe("a\n店: 1.234,5\nmemo: m");
   });
   it("leaves out the colored value when the cell is empty", () => {
     const data = pointFeatures([{ x: 139, y: 35, n: "a", p: null }, { x: 139, y: 35, n: "b" }], { latitude: "y", longitude: "x", label: "n", color: "p" });

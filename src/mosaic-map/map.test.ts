@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { type MapMark, rowsTable, defaultBasemap } from "./map.js";
+import { type MapMark, rowsTable, defaultBasemap, shapeOf } from "./map.js";
 
 describe("rowsTable", () => {
   test("reads rows like a query's result", () => {
@@ -16,4 +16,10 @@ it("puts colored areas on the minimal base map, and points on the standard one",
   const [area, dot, geo] = ["area", "dot", "geo"].map(mark);
   expect([[area], [area, dot], [{ ...geo, fill: "population" } as MapMark]].map(defaultBasemap)).toEqual(["minimal", "minimal", "minimal"]);
   expect([[dot], [geo], []].map(defaultBasemap)).toEqual(["standard", "standard", "standard"]);
+});
+
+it("outlines a geometry given as text or an object, and nothing without one", () => {
+  const point = { type: "Point", coordinates: [139, 35] };
+  expect([JSON.stringify(point), point].map((g) => shapeOf(g).features[0]?.geometry)).toEqual([point, point]);
+  expect(shapeOf(null).features).toEqual([]);
 });

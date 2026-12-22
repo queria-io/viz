@@ -6,7 +6,10 @@ import { isTheme, type Theme, themeOf, type ThemeSetting } from "../render/theme
 import { bytesOf, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, type Recorded } from "./connector.js";
 import type { ComputeData, ComputeFn } from "./compute.js";
 import type { SearchFn } from "../mosaic-map/map.js";
+import { linkDoc } from "./link.js";
+import { wholesOf } from "./whole.js";
 import type { DocApp } from "./render.js";
+import { selectedLine } from "./selected.js";
 import { fromNames, hashOf, usedData } from "./theme.js";
 import { splitTextValues, textValues, type ValueSpec } from "./value.js";
 
@@ -22,6 +25,8 @@ type BlockBase = {
   description?: string;
   tab?: string;
   place?: Place;
+  /** `false` keeps the block out of the clicks that filter the blocks reading the same data */
+  link?: boolean;
 };
 
 /** A block of a document: a Mosaic spec (a plot, an input, a map, a table or their concat), text, or an image. */
@@ -114,7 +119,7 @@ const inReadingOrder = <T extends { block: DocBlock }>(frames: readonly T[]): T[
 const PAD = { y: 12, x: 16 };
 
 /** Whether a block of the grid layout is drawn on a card: figures and numbers are, while text and inputs that filter are not */
-const isCard = (block: DocBlock): boolean => block.type === "image" || (block.type === "spec" && !["menu", "search", "slider"].includes(String(block.spec.input)));
+const isCard = (block: DocBlock): boolean => block.type === "image" || (block.type === "spec" && !["menu", "search", "slider", "range"].includes(String(block.spec.input)));
 
 // The page can set --queria-card, --queria-card-border and --queria-tab-accent to its own colors. A theme that has
 // colors of its own for them sets --queria-theme-card and --queria-theme-control on the document.
@@ -132,10 +137,15 @@ const styleOf = (tone: Tone): string => {
 .queria-doc.queria-${tone} .maplibregl-ctrl-attrib{background:${credit};color:${muted}}
 .queria-doc.queria-${tone} .maplibregl-ctrl-attrib a{color:inherit}
 ${tone === "dark" ? ".queria-doc.queria-dark .maplibregl-ctrl-attrib-button{filter:invert(1)}" : ""}
+.queria-doc.queria-${tone} :is(svg,[class*=-swatches],.queria-legend){-webkit-user-select:none;user-select:none;cursor:default}
 .queria-doc.queria-${tone} .queria-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid ${border}}
 .queria-doc.queria-${tone} .queria-tabs button{white-space:nowrap;margin-bottom:-1px;padding:8px 14px;border:0;border-bottom:2px solid transparent;background:none;color:${muted};font:inherit;font-size:15px;cursor:pointer}
 .queria-doc.queria-${tone} .queria-tabs button:hover{color:${fg}}
 .queria-doc.queria-${tone} .queria-tabs button[aria-selected=true]{border-bottom-color:${control};color:${fg};font-weight:600}
+.queria-doc.queria-${tone} .queria-selected{position:sticky;top:var(--queria-sticky-top,0px);z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:34px;pointer-events:none}
+.queria-doc.queria-${tone} .queria-selected-hint{font-size:13px;color:${muted}}
+.queria-doc.queria-${tone} .queria-selected-chip{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:0 12px;border:1px solid ${control};border-radius:17px;background:var(--queria-theme-card,var(--queria-card,${card}));color:${fg};font:inherit;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgb(0 0 0/.12)}
+.queria-doc.queria-${tone} .queria-selected-chip span{font-size:17px;font-weight:400;color:${muted}}
 .queria-doc.queria-${tone} .input{color-scheme:${tone};font-size:14px}
 .queria-doc.queria-${tone} .input label{flex-shrink:0;margin-right:10px;color:${muted}}
 .queria-doc.queria-${tone} .input select,.queria-doc.queria-${tone} .input input[type=text]{height:34px;padding:0 10px;border:1px solid ${border};border-radius:8px;background:${field};color:${fg};font:inherit}
@@ -255,6 +265,10 @@ const sized = (spec: Spec, width: number, height: number | null): Spec => {
   return spec;
 };
 
+/** Whether a click in the spec selects a row, by an interactor it writes */
+const togglesIn = (spec: Spec): boolean =>
+  (["plot", "map", "hconcat", "vconcat"] as const).some((k) => Array.isArray(spec[k]) && spec[k].some((s: Spec) => /^toggle/.test(String(s.select)) || togglesIn(s)));
+
 /** The tab a block is shown in: undefined when the document has no tabs */
 const tabOf = (doc: Doc, block: DocBlock): string | undefined => (doc.tabs?.length ? (block.tab ?? doc.tabs[0].id) : undefined);
 
@@ -269,6 +283,8 @@ const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, narr
   if (control) root.style.setProperty("--queria-theme-control", control);
   addStyles(el, tone);
   el.replaceChildren(root);
+  const selected = div("", "queria-selected");
+  root.append(selected);
   const frames = doc.blocks.map((b) => ({ block: b, ...frame(b, text, grid && isCard(b)) }));
   const tabs = doc.tabs ?? [];
   const panes = new Map<string | undefined, HTMLDivElement>();
@@ -311,7 +327,7 @@ const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, narr
     }
     p.append(box);
   });
-  return frames;
+  return { frames, selected };
 };
 
 /** The connector of a document drawn without a connection: SQL it still sends, such as a search box's, fails with a clear message. */
@@ -327,7 +343,8 @@ const noConnector = {
  * coordinator, so a selection in one block filters the others. With `recorded`, recorded queries are answered without
  * DuckDB; the others go to the connection.
  */
-export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
+export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
+  const { doc, links } = linkDoc(source);
   const style = getComputedStyle(el);
   const tone = options.theme ?? toneOf(style.color);
   const setting = doc.theme ?? options.defaultTheme;
@@ -336,9 +353,12 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   const font = fontOf(style.fontFamily) ?? "system-ui, sans-serif";
   const locale = options.locale ?? (el.closest("[lang]")?.getAttribute("lang") || undefined);
   const narrow = doc.layout === "grid" && isNarrow(el.clientWidth);
-  const frames = layout(el, doc, theme, narrow, options.text, (tab) => showTab(tab));
+  const { frames, selected } = layout(el, doc, theme, narrow, options.text, (tab) => showTab(tab));
   const root = el.firstElementChild;
   const specs = frames.filter((f): f is typeof f & { block: { type: "spec"; spec: Spec } } => f.block.type === "spec");
+  // The tabs with something to click that other blocks follow, and what the clicks selected
+  const clickable = new Set(specs.filter(({ block }) => links.has(block.id) || togglesIn(block.spec)).map(({ block }) => tabOf(doc, block)));
+  const line = selectedLine(selected, { locale });
   // The numbers in the text are value inputs of the same coordinator, so they change with the views.
   const valueTargets = (f: { values: ReturnType<typeof valueSlots> }) => f.values.flatMap(({ el, spec }) => (spec ? [{ el: el as HTMLElement, spec: spec as Spec }] : []));
   const metadata = options.onMetadata && metadataSlots(doc, options.onMetadata);
@@ -358,11 +378,13 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
     // Numbers have a height of their own: they stand in the middle of the card.
     const numbers = block.spec.input === "kpi" || (Array.isArray(block.spec.hconcat) && block.spec.hconcat.some((s: Spec) => s.input === "kpi"));
     if (height !== null && numbers && !narrow) Object.assign(body.style, { minHeight: `${height}px`, display: "grid", alignItems: "center" });
-    return { el: body, title: block.title, spec: sized(block.spec, body.clientWidth, height) };
+    return { el: body, title: block.title, link: links.get(block.id), spec: sized(block.spec, body.clientWidth, height) };
   };
   // A tab's blocks are drawn the first time it is shown: the data only its blocks read are not queried until then.
   // They are drawn one at a time, so a block shows as soon as the data it reads are made, while slower data are made.
   const shown = new Set<string | undefined>();
+  // The Params are made by the first draw.
+  let following = false;
   // Tabs opened before the app has started are drawn once it has.
   let start: (app: DocApp) => void = () => undefined;
   const app = new Promise<DocApp>((resolve) => (start = resolve));
@@ -371,6 +393,7 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
     metadata?.start();
   });
   const showTab = (tab: string | undefined): void => {
+    line.show(clickable.has(tab));
     if (shown.has(tab)) return;
     shown.add(tab);
     // Measured when shown: the blocks of a hidden tab have no width.
@@ -382,11 +405,14 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
       const a = await app;
       // A block that cannot be drawn says why in its place, and the others are still drawn.
       for (const t of targets) await a.draw([t]).catch((e: unknown) => (t.el.textContent = e instanceof Error ? e.message : String(e)));
+      if (following) return;
+      following = true;
+      line.follow(a.params);
     });
   };
   const data = doc.data ?? {};
   // The params are part of the name: two documents with the same data but other values compute tables of their own.
-  const schema = `q_${hashOf(JSON.stringify([usedData(data, read), doc.params ?? {}]))}`;
+  const schema = `q_${hashOf(JSON.stringify([usedData(data, read), source.params ?? {}]))}`;
   const live = options.connector ?? (options.connection ? queriaConnector(options.connection, { schema }) : undefined);
   const versions = async () => versionsOf((await options.connection?.sources()) ?? []);
   const fresh = options.recorded && options.connection ? sameVersions(options.recorded.versions, await versions()) : true;
@@ -398,7 +424,9 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   const recorder = options.record ? recordingConnector(base) : undefined;
   const connector = recorder ?? base;
   const { startDoc } = await import("./render.js");
-  const drawn = startDoc(data, doc.params ?? {}, {
+  const wholes = wholesOf(doc.blocks, links, doc.params);
+  const drawn = startDoc(data, wholes.params, {
+    behind: wholes.behind,
     connector,
     schema,
     tone,

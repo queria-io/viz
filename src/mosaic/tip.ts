@@ -1,10 +1,32 @@
 import type { LookOptions } from "./theme.js";
 import { TONES, type Tone } from "../render/look.js";
+import { linesOf, tooltipOf } from "./tooltip.js";
 
 type Spec = Record<string, unknown>;
 type Channel = { label?: string; source?: Channel | null };
 type Values = Spec & { channels: Record<string, Channel> };
 type Render = (index: unknown, scales: unknown, values: Values, dimensions: unknown, context: unknown) => SVGGElement;
+
+// Plot puts the tip in the page and moves it to its row in a microtask. Then its lines go to the tooltip of the plot.
+function toTooltip(group: SVGGElement, key: string, tone: Tone, svg: SVGSVGElement) {
+  const tooltip = tooltipOf(svg);
+  if (!tooltip) return false;
+  group.style.visibility = "hidden";
+  if (!group.firstElementChild) {
+    tooltip.show(key, null);
+    return true;
+  }
+  queueMicrotask(() => {
+    const tip = group.firstElementChild;
+    const frame = svg.closest("div.plot")?.getBoundingClientRect();
+    if (!(tip instanceof SVGGElement) || !frame) return;
+    const at = tip.getScreenCTM?.();
+    tooltip.show(key, { lines: linesOf(group), x: (at?.e ?? 0) - frame.left, y: (at?.f ?? 0) - frame.top, tone });
+  });
+  return true;
+}
+
+let readers = 0;
 
 // A single measure can be named above a bar chart with hidden axes, e.g. "人口 ｜ 推計・人".
 // Do not borrow a caption from a comparison, a legend or another panel.
@@ -45,7 +67,8 @@ function fitTip(group: SVGGElement) {
 // the first row and let Plot format the actual data (including stacked bar lengths).
 // Work on the tip's channels only. No changes to scales, mark queries or recorded data.
 function reader(plot: Spec, mark: Spec, tone: Tone, heading: boolean, labels: Record<string, string | undefined>) {
-  return (index: unknown, scales: unknown, values: Values, dimensions: unknown, context: unknown, next: Render) => {
+  const id = readers++;
+  return (index: { fi?: number }, scales: unknown, values: Values, dimensions: unknown, context: { ownerSVGElement: SVGSVGElement }, next: Render) => {
     const { title: name, ...rest } = values.channels;
     const channels: Record<string, Channel> = heading && name ? { heading: { ...name, label: "" }, ...rest } : { ...values.channels };
     for (const key of ["x", "x1", "x2", "y", "y1", "y2"]) {
@@ -62,6 +85,7 @@ function reader(plot: Spec, mark: Spec, tone: Tone, heading: boolean, labels: Re
     const copy: Values = { ...values, channels };
     if (heading) delete copy.title;
     const group = next(index, scales, copy, dimensions, context);
+    if (toTooltip(group, `${id}-${index.fi ?? 0}`, tone, context.ownerSVGElement)) return group;
     // A custom background may already pair with a custom plot text color.
     if (!mark.tip || typeof mark.tip !== "object" || !("fill" in mark.tip)) group.style.color = TONES[tone].fg;
     // Plot measures and places the tip in a microtask. Neither side may fit
