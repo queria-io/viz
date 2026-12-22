@@ -35,7 +35,7 @@ export type Doc = {
   description?: string;
   /** The colors of its charts and maps: a theme by name, or `{ color: "#0b6e4f" }` to make one from a color */
   theme?: ThemeSetting;
-  /** flow: blocks in reading order; grid: on 12 columns by `place` */
+  /** flow: blocks in reading order; grid: on 12 columns by `place`, or in one column where there is no room for 12 */
   layout?: "flow" | "grid";
   tabs?: { id: string; title: string }[];
   /** Mosaic's data, and data computed by a function of `functions` */
@@ -97,6 +97,19 @@ export type RenderedDoc = {
 /** Rows of the grid layout, in pixels */
 export const ROW_HEIGHT = 64;
 const GAP = 12;
+/** An element narrower than this, in pixels, gets the grid layout as one column, as 12 columns have no room for a figure */
+const NARROW = 640;
+/** The tallest a map is in one column, in pixels: the page around it stays in reach on a phone */
+const NARROW_MAP = 420;
+
+/** Whether the grid layout is drawn as one column in an element of this width. A width of 0 is an element not on view. */
+export const isNarrow = (width: number): boolean => width > 0 && width < NARROW;
+
+/** Blocks as they are read on the grid: from the top row, left to right. Blocks without a place come last. */
+const inReadingOrder = <T extends { block: DocBlock }>(frames: readonly T[]): T[] => {
+  const at = ({ block: { place } }: T) => (place ? place.y * 12 + place.x : Infinity);
+  return [...frames].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+};
 /** Room between the edge of a card of the grid layout and what it holds, in pixels: top and bottom, left and right */
 const PAD = { y: 12, x: 16 };
 
@@ -119,15 +132,19 @@ const styleOf = (tone: Tone): string => {
 .queria-doc.queria-${tone} .maplibregl-ctrl-attrib{background:${credit};color:${muted}}
 .queria-doc.queria-${tone} .maplibregl-ctrl-attrib a{color:inherit}
 ${tone === "dark" ? ".queria-doc.queria-dark .maplibregl-ctrl-attrib-button{filter:invert(1)}" : ""}
-.queria-doc.queria-${tone} .queria-tabs{display:flex;gap:4px;border-bottom:1px solid ${border}}
-.queria-doc.queria-${tone} .queria-tabs button{margin-bottom:-1px;padding:8px 14px;border:0;border-bottom:2px solid transparent;background:none;color:${muted};font:inherit;font-size:15px;cursor:pointer}
+.queria-doc.queria-${tone} .queria-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid ${border}}
+.queria-doc.queria-${tone} .queria-tabs button{white-space:nowrap;margin-bottom:-1px;padding:8px 14px;border:0;border-bottom:2px solid transparent;background:none;color:${muted};font:inherit;font-size:15px;cursor:pointer}
 .queria-doc.queria-${tone} .queria-tabs button:hover{color:${fg}}
 .queria-doc.queria-${tone} .queria-tabs button[aria-selected=true]{border-bottom-color:${control};color:${fg};font-weight:600}
 .queria-doc.queria-${tone} .input{color-scheme:${tone};font-size:14px}
-.queria-doc.queria-${tone} .input label{margin-right:10px;color:${muted}}
+.queria-doc.queria-${tone} .input label{flex-shrink:0;margin-right:10px;color:${muted}}
 .queria-doc.queria-${tone} .input select,.queria-doc.queria-${tone} .input input[type=text]{height:34px;padding:0 10px;border:1px solid ${border};border-radius:8px;background:${field};color:${fg};font:inherit}
 .queria-doc.queria-${tone} .input input[type=range]{width:min(260px,50%);margin:0 10px 0 0;vertical-align:middle;accent-color:${control}}
-.queria-doc-grid.queria-${tone} .queria-block:not(.queria-card) .input{display:flex;align-items:center;min-height:${ROW_HEIGHT}px}`;
+.queria-doc-grid.queria-${tone} .queria-block:not(.queria-card) .input{display:flex;align-items:center;min-height:${ROW_HEIGHT}px}
+.queria-doc.queria-${tone} .queria-kpi-value{flex-shrink:0}
+.queria-doc-narrow.queria-${tone} .queria-block:not(.queria-card) .input{min-height:44px}
+.queria-doc-narrow.queria-${tone} .input select,.queria-doc-narrow.queria-${tone} .input input:is([type=text],[type=range]){flex:1;min-width:0}
+.queria-doc-narrow.queria-${tone} .queria-card :has(>.queria-kpi-value~.queria-kpi-value){flex-wrap:wrap;gap:12px 24px}`;
 };
 
 /** Add the styles of a tone to the page, or the shadow root, that holds the element. They are added once. */
@@ -242,12 +259,12 @@ const sized = (spec: Spec, width: number, height: number | null): Spec => {
 const tabOf = (doc: Doc, block: DocBlock): string | undefined => (doc.tabs?.length ? (block.tab ?? doc.tabs[0].id) : undefined);
 
 /**
- * Lay out the blocks: in reading order (flow) or on 12 columns (grid). Tabs show the blocks of one tab at a time, and
+ * Lay out the blocks: in reading order (flow) or on 12 columns (grid), or one when the element is narrow. Tabs show the blocks of one tab at a time, and
  * `onShow` is called when a tab is shown.
  */
-const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, text: RenderDocOptions["text"], onShow: (tab: string) => void) => {
+const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, narrow: boolean, text: RenderDocOptions["text"], onShow: (tab: string) => void) => {
   const grid = doc.layout === "grid";
-  const root = div("display:flex;flex-direction:column;gap:16px", `queria-doc queria-doc-${grid ? "grid" : "flow"} queria-${tone}`);
+  const root = div("display:flex;flex-direction:column;gap:16px", `queria-doc queria-doc-${grid ? "grid" : "flow"}${narrow ? " queria-doc-narrow" : ""} queria-${tone}`);
   if (paper) root.style.setProperty("--queria-theme-card", paper);
   if (control) root.style.setProperty("--queria-theme-control", control);
   addStyles(el, tone);
@@ -258,7 +275,9 @@ const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, text
   const pane = (tab: string | undefined): HTMLDivElement => {
     let p = panes.get(tab);
     if (!p) {
-      p = grid
+      p = narrow
+        ? div(`display:grid;grid-template-columns:minmax(0,1fr);gap:${GAP}px`)
+        : grid
         ? div(`display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:${ROW_HEIGHT}px;gap:${GAP}px`)
         : div("display:flex;flex-direction:column;gap:24px");
       panes.set(tab, p);
@@ -283,9 +302,9 @@ const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, text
     tabs.forEach((t) => pane(t.id));
     queueMicrotask(() => show(tabs[0].id));
   }
-  frames.forEach(({ block, box }) => {
+  (narrow ? inReadingOrder(frames) : frames).forEach(({ block, box }) => {
     const p = pane(tabOf(doc, block));
-    if (grid && block.place) {
+    if (grid && !narrow && block.place) {
       const { x, y, w, h } = block.place;
       box.style.gridColumn = `${x + 1} / span ${w}`;
       box.style.gridRow = `${y + 1} / span ${h}`;
@@ -316,7 +335,8 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   const theme = themeOf(isTheme(setting) ? setting : options.defaultTheme, tone);
   const font = fontOf(style.fontFamily) ?? "system-ui, sans-serif";
   const locale = options.locale ?? (el.closest("[lang]")?.getAttribute("lang") || undefined);
-  const frames = layout(el, doc, theme, options.text, (tab) => showTab(tab));
+  const narrow = doc.layout === "grid" && isNarrow(el.clientWidth);
+  const frames = layout(el, doc, theme, narrow, options.text, (tab) => showTab(tab));
   const root = el.firstElementChild;
   const specs = frames.filter((f): f is typeof f & { block: { type: "spec"; spec: Spec } } => f.block.type === "spec");
   // The numbers in the text are value inputs of the same coordinator, so they change with the views.
@@ -328,13 +348,16 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
   const roomOf = (block: DocBlock, { h }: Place, box: HTMLElement): number => {
     const above = box.querySelector<HTMLElement>(":scope > .queria-block-description");
     const inset = isCard(block) ? 2 * PAD.y : 0;
-    return h * ROW_HEIGHT + (h - 1) * GAP - inset - (block.title ? 32 : 0) - (above ? above.offsetHeight + 4 : 0) - (options.reserve?.(block) ?? 0);
+    const room = h * ROW_HEIGHT + (h - 1) * GAP - inset - (block.title ? 32 : 0);
+    // In one column a card grows with what is above and below its figure.
+    if (narrow) return block.type === "spec" && Array.isArray(block.spec.map) ? Math.min(room, NARROW_MAP) : room;
+    return room - (above ? above.offsetHeight + 4 : 0) - (options.reserve?.(block) ?? 0);
   };
   const target = ({ block, box, body }: (typeof specs)[number]) => {
     const height = doc.layout === "grid" && block.place ? roomOf(block, block.place, box) : null;
     // Numbers have a height of their own: they stand in the middle of the card.
     const numbers = block.spec.input === "kpi" || (Array.isArray(block.spec.hconcat) && block.spec.hconcat.some((s: Spec) => s.input === "kpi"));
-    if (height !== null && numbers) Object.assign(body.style, { minHeight: `${height}px`, display: "grid", alignItems: "center" });
+    if (height !== null && numbers && !narrow) Object.assign(body.style, { minHeight: `${height}px`, display: "grid", alignItems: "center" });
     return { el: body, title: block.title, spec: sized(block.spec, body.clientWidth, height) };
   };
   // A tab's blocks are drawn the first time it is shown: the data only its blocks read are not queried until then.
@@ -382,7 +405,8 @@ export const renderDoc = async (el: HTMLElement, doc: Doc, options: RenderDocOpt
     theme,
     font,
     locale,
-    cooperativeGestures: options.cooperativeGestures,
+    // A map as wide as the page would take every swipe that scrolls it.
+    cooperativeGestures: options.cooperativeGestures || narrow,
     mapKey: options.mapKey,
     functions: options.functions,
     onError: options.onError,

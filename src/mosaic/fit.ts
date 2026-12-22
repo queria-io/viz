@@ -1,6 +1,9 @@
 // Plot's margins are fixed numbers, so long tick labels (large numbers, names on a band axis) are cut at the edge of
 // the figure. After a plot draws, widen the margin on the side its labels spill over and draw it once more.
 
+import { widthOf } from "./labels.js";
+import { thinLabels } from "./thin.js";
+
 type Box = { left: number; right: number };
 type Margins = { left: number; right: number };
 
@@ -19,6 +22,35 @@ export const fittedMargins = (figure: Box, labels: readonly Box[], margins: Marg
     left: left > 0 ? Math.ceil(margins.left + left + PAD) : margins.left,
     right: right > 0 ? Math.ceil(margins.right + right + PAD) : margins.right,
   };
+};
+
+/** The part of the figure's width that the labels of a y axis can take on one line */
+const LABEL_SHARE = 1 / 3;
+
+/** A label in two lines, as even as can be: after a space or a punctuation mark, or anywhere when it has neither */
+export const inTwoLines = (label: string): readonly [string, string] => {
+  const chars = [...label];
+  const all = chars.slice(1).map((_, i) => i + 1);
+  const marks = all.filter((i) => /[\s・、,/／]/.test(chars[i - 1]));
+  const longer = (i: number): number => Math.max(widthOf(chars.slice(0, i).join("")), widthOf(chars.slice(i).join("")));
+  const at = (marks.length > 0 ? marks : all).reduce((best, i) => (longer(i) < longer(best) ? i : best));
+  return [chars.slice(0, at).join("").trim(), chars.slice(at).join("").trim()];
+};
+
+/** Break the labels that would take too much of the figure. Whether any was broken. */
+const breakLabels = (labels: readonly Element[], limit: number): boolean => {
+  const long = labels.filter((t) => t.childElementCount === 0 && [...(t.textContent ?? "")].length > 1 && t.getBoundingClientRect().width > limit);
+  long.forEach((t) => {
+    const lines = inTwoLines(t.textContent ?? "").map((line, i) => {
+      const span = t.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "tspan");
+      span.setAttribute("x", "0");
+      span.setAttribute("dy", i === 0 ? "-0.25em" : "1.2em");
+      span.textContent = line;
+      return span;
+    });
+    t.replaceChildren(...lines);
+  });
+  return long.length > 0;
 };
 
 type MosaicPlot = {
@@ -58,23 +90,33 @@ export const fitPlots = (root: Element, onError?: (error: unknown) => void): voi
         onError?.(error);
       }
     };
-    plot.render = async () => {
-      await render();
+    // Break the labels that are too long, and give the margins that hold the labels when the current ones do not.
+    const fit = (): Margins | null => {
       const svg = plot.element.querySelector("svg");
-      if (!svg?.isConnected) return;
+      if (!svg?.isConnected) return null;
       // The figure can be drawn narrower than its width (max-width: 100%): measure in the figure's own units
       const box = svg.getBoundingClientRect();
       const scale = box.width > 0 ? Number(svg.getAttribute("width") ?? box.width) / box.width : 1;
       const unit = (r: DOMRect): Box => ({ left: (r.left - box.left) * scale, right: (r.right - box.left) * scale });
-      const labels = [...svg.querySelectorAll(LABELS)].map((t) => unit(t.getBoundingClientRect()));
-      const fitted = fittedMargins(unit(box), labels, {
-        left: Number(plot.getAttribute("marginLeft") ?? 40),
-        right: Number(plot.getAttribute("marginRight") ?? 20),
-      });
-      if (!fitted) return;
-      plot.setAttribute("marginLeft", fitted.left, { silent: true });
-      plot.setAttribute("marginRight", fitted.right, { silent: true });
+      const texts = [...svg.querySelectorAll(LABELS)];
+      const broken = breakLabels(texts, box.width * LABEL_SHARE);
+      const labels = texts.map((t) => unit(t.getBoundingClientRect()));
+      const margins = { left: Number(plot.getAttribute("marginLeft") ?? 40), right: Number(plot.getAttribute("marginRight") ?? 20) };
+      // Broken labels leave the figure the room they no longer take.
+      const spare = broken ? Math.floor(Math.min(...labels.map((l) => l.left)) - PAD) : 0;
+      return spare > 1 ? { ...margins, left: margins.left - spare } : fittedMargins(unit(box), labels, margins);
+    };
+    plot.render = async () => {
       await render();
+      const fitted = fit();
+      if (fitted) {
+        plot.setAttribute("marginLeft", fitted.left, { silent: true });
+        plot.setAttribute("marginRight", fitted.right, { silent: true });
+        await render();
+        fit();
+      }
+      const svg = plot.element.querySelector("svg");
+      if (svg?.isConnected) thinLabels(svg);
     };
   });
 };
