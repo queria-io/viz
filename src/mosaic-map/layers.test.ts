@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { areaCode, areaRows, boundsOf, colorScale, geometriesBounds, geometryFeatures, geometryParts, layerKind, loadStyle, mapStyleUrl, pointFeatures, styleLegends } from "./layers.js";
+import { areaCode, areaRows, boundsOf, colorScale, geometriesBounds, geometryFeatures, geometryParts, hoverText, layerKind, loadStyle, mapStyleUrl, pointFeatures, readHover, styleLegends } from "./layers.js";
 import { DIVERGING, OTHER, RAMP, SERIES } from "./palette.js";
+
+/** The text of a feature's hover */
+const textOf = (hover: unknown): string => hoverText(readHover(String(hover)));
 
 describe("areaCode", () => {
   it("restores leading zeros and drops the check digit", () => {
@@ -82,7 +85,8 @@ describe("pointFeatures", () => {
   it("leaves out rows without a position", () => {
     const data = pointFeatures([{ x: 139.7, y: 35.6, n: "a" }, { x: null, y: 35 }, { x: "", y: 35 }, { x: 35, y: 139 }], { latitude: "y", longitude: "x", label: "n" });
     expect(data.features).toHaveLength(1);
-    expect(data).toMatchObject({ features: [{ geometry: { coordinates: [139.7, 35.6] }, properties: { hover: "a" } }] });
+    expect(data).toMatchObject({ features: [{ geometry: { coordinates: [139.7, 35.6] } }] });
+    expect(textOf(data.features[0].properties?.hover)).toBe("a");
   });
 });
 
@@ -90,7 +94,7 @@ describe("areaRows", () => {
   it("keys rows by the tile code, first row wins", () => {
     const areas = areaRows([{ c: 13101, p: 1 }, { c: "131016", p: 2 }], { area: "city", code: "c", color: "p" });
     expect([...areas.keys()]).toEqual(["13101"]);
-    expect(areas.get("13101")?.hover).toBe("p: 1");
+    expect(textOf(areas.get("13101")?.hover)).toBe("p: 1");
   });
 });
 
@@ -112,7 +116,8 @@ describe("geometryFeatures", () => {
   it("makes a feature per geometry with the row's color and hover", () => {
     const line = { type: "LineString", coordinates: [[139, 35], [140, 36]] };
     const data = geometryFeatures([{ g: JSON.stringify(line), n: "a" }, { g: null }], { geometry: "g", label: "n" });
-    expect(data).toMatchObject({ features: [{ geometry: line, properties: { hover: "a", row: 0 } }] });
+    expect(data).toMatchObject({ features: [{ geometry: line, properties: { row: 0 } }] });
+    expect(textOf(data.features[0].properties?.hover)).toBe("a");
   });
 });
 
@@ -136,13 +141,21 @@ describe("geometriesBounds", () => {
 });
 
 describe("hover", () => {
-  it("shows the name, the label, the value in the locale and the popup columns", () => {
+  it("heads with the label and names the colored value by the layer's name, in the locale", () => {
     const data = pointFeatures([{ x: 139, y: 35, n: "a", p: 1234.5, memo: "m", empty: "" }], { latitude: "y", longitude: "x", label: "n", color: "p", name: "店", popup: ["memo", "empty"] }, { locale: "de" });
-    expect(data.features[0].properties?.hover).toBe("店\na\np: 1.234,5\nmemo: m");
+    expect(readHover(String(data.features[0].properties?.hover))).toEqual({ heading: "a", lines: [["店", "1.234,5"], ["memo", "m"]] });
+  });
+  it("shows a column once, even when it is both colored and listed in popup", () => {
+    const data = pointFeatures([{ x: 139, y: 35, n: "a", p: 104 }], { latitude: "y", longitude: "x", label: "n", color: "p", name: "人口（人）", popup: ["p", "n"] });
+    expect(textOf(data.features[0].properties?.hover)).toBe("a\n人口（人）: 104");
   });
   it("leaves out the colored value when the cell is empty", () => {
     const data = pointFeatures([{ x: 139, y: 35, n: "a", p: null }, { x: 139, y: 35, n: "b" }], { latitude: "y", longitude: "x", label: "n", color: "p" });
-    expect(data.features.map((f) => f.properties?.hover)).toEqual(["a", "b"]);
+    expect(data.features.map((f) => textOf(f.properties?.hover))).toEqual(["a", "b"]);
+  });
+  it("heads with the layer's name when nothing is colored or labeled", () => {
+    const data = pointFeatures([{ x: 139, y: 35, memo: "m" }], { latitude: "y", longitude: "x", name: "店", popup: ["memo"] });
+    expect(textOf(data.features[0].properties?.hover)).toBe("店\nmemo: m");
   });
 });
 

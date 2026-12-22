@@ -23,6 +23,7 @@ import { readersOf, usedData, withLook } from "./theme.js";
 import { setValues, splitValues } from "./selection-value.js";
 import { fitPlots, showError } from "./fit.js";
 import { placePlotLegends } from "./legend.js";
+import { unstickTips } from "./tip.js";
 import { groupedColors, groupsSql, mirroredAmounts } from "./groups.js";
 import { orderAxes, orderedAxes, orderSql, ordersRows, type OrderPart } from "./order.js";
 import { colorParts, type ColorPart, rangeSql, signedColors } from "./signs.js";
@@ -217,7 +218,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       if (first) setValues(active, values);
       first = false;
       const children = [...element.children] as HTMLElement[];
-      group.forEach((t, i) => children[i] && (t.el.replaceChildren(children[i]), drawnInto.push(t.el)));
+      group.forEach((t, i) => children[i] && (t.el.replaceChildren(children[i]), unstickTips(t.el), drawnInto.push(t.el)));
     };
     // The views that need no query of Queria's own are drawn at once. The others wait for their data to be made.
     const looked = targets.map((t, i) => ({ el: t.el, spec: specs[i], raw: t.spec, title: t.title, waits: readsOwn(t.spec, isOrdered) }));

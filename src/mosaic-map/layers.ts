@@ -356,18 +356,64 @@ const cellText = (v: unknown, locale: string | undefined): string => {
   return n === null ? textOf(v) : formatNumber(n, locale);
 };
 
-/** "column: value", or null when the cell is empty, so that hover shows no line without a value. */
-const cellLine = (row: Record<string, unknown>, column: string, locale: string | undefined): string | null =>
-  row[column] === null || row[column] === undefined || row[column] === "" ? null : `${column}: ${cellText(row[column], locale)}`;
+/** What hover shows of a row: a heading (the label) and lines of a name and a value. */
+type Hover = { heading?: string; lines: [string, string][] };
 
-/** Lines shown on hover: the layer's name, the label, the colored value, then the popup columns. */
-const hoverLines = (row: Record<string, unknown>, layer: MapLayer, locale: string | undefined): string[] =>
-  [
-    layer.name ?? null,
-    layer.label === undefined ? null : textOf(row[layer.label]),
-    layer.color === undefined || layer.color === layer.label ? null : cellLine(row, layer.color, locale),
-    ...(layer.popup ?? []).map((c) => cellLine(row, c, locale)),
-  ].filter((l): l is string => !!l);
+/**
+ * What hover shows of a row, as text a feature can hold: the label as the heading, then the colored value named by
+ * the layer's name (the legend's title), then the popup columns. A column is shown once, and an empty cell not at all.
+ */
+const hoverOf = (row: Record<string, unknown>, layer: MapLayer, locale: string | undefined): string => {
+  const filled = (c: string) => row[c] !== null && row[c] !== undefined && row[c] !== "";
+  const label = layer.label === undefined ? undefined : textOf(row[layer.label]);
+  const shown = new Set([layer.label]);
+  const lines: [string, string][] = [];
+  for (const [name, column] of [
+    [layer.name ?? layer.color, layer.color],
+    ...(layer.popup ?? []).map((c) => [c, c]),
+  ] as [string, string | undefined][]) {
+    if (column === undefined || shown.has(column)) continue;
+    shown.add(column);
+    if (filled(column)) lines.push([name, cellText(row[column], locale)]);
+  }
+  const heading = label || (layer.color === undefined ? layer.name : undefined);
+  return JSON.stringify({ ...(heading && { heading }), lines } satisfies Hover);
+};
+
+export const readHover = (text: string): Hover => JSON.parse(text) as Hover;
+
+/** Hover as lines of text: the heading, then "name: value" */
+export const hoverText = ({ heading, lines }: Hover): string => [...(heading ? [heading] : []), ...lines.map(([n, v]) => `${n}: ${v}`)].join("\n");
+
+/** The colors of hover: those of the tips of plots, so that a map and a chart show values alike */
+const TIP = {
+  light: { background: "#ffffff", color: "#18181b", border: "#a1a1aa" },
+  dark: { background: "#29292f", color: "#f4f4f5", border: "#71717a" },
+} as const;
+
+const ANCHOR = "maplibregl-popup-anchor-";
+/** The border of the popup's arrow that is colored, by the side of the box the anchor is on */
+const ARROW_SIDE: Record<string, "borderBottomColor" | "borderTopColor" | "borderLeftColor" | "borderRightColor"> = {
+  top: "borderBottomColor",
+  bottom: "borderTopColor",
+  left: "borderRightColor",
+  right: "borderLeftColor",
+};
+
+/** Hover as an element, as a plot's tip writes it: the heading, then each name in bold with its value. */
+const hoverElement = ({ heading, lines }: Hover): HTMLDivElement => {
+  // The text comes from the data, so it is set as text, never as HTML.
+  const body = div("font-size:13px;line-height:1.45");
+  if (heading) body.append(div("", heading));
+  lines.forEach(([n, v]) => {
+    const line = div("");
+    const name = Object.assign(document.createElement("b"), { textContent: n });
+    name.style.fontWeight = "600";
+    line.append(name, ` ${v}`);
+    body.append(line);
+  });
+  return body;
+};
 
 /** The row's [lng, lat], or null when either is missing, not a number, or out of range. */
 const positionOf = (row: Record<string, unknown>, layer: { latitude: string; longitude: string }): [number, number] | null => {
@@ -471,7 +517,7 @@ export const pointFeatures = (rows: Rows, layer: MapLayer & { latitude: string; 
     features: rows.flatMap((r, i) => {
       const position = positionOf(r, layer);
       if (position === null) return [];
-      return [{ type: "Feature" as const, geometry: { type: "Point" as const, coordinates: position }, properties: { color: colors[i], hover: hoverLines(r, layer, context.locale).join("\n"), row: i } }];
+      return [{ type: "Feature" as const, geometry: { type: "Point" as const, coordinates: position }, properties: { color: colors[i], hover: hoverOf(r, layer, context.locale), row: i } }];
     }),
   };
 };
@@ -490,7 +536,7 @@ export const geometryFeatures = (rows: Rows, layer: MapLayer & { geometry: strin
         geometry,
         properties: {
           color: colors[i],
-          hover: hoverLines(r, layer, context.locale).join("\n"),
+          hover: hoverOf(r, layer, context.locale),
           row: i,
           ...(at && { width: LINE_WIDTH.min + (LINE_WIDTH.max - LINE_WIDTH.min) * at[i] }),
           ...(head && { head: true }),
@@ -516,7 +562,7 @@ export const areaRows = (
   const out = new Map<string, { color: string; hover: string }>();
   rows.forEach((r, i) => {
     const code = codes[i];
-    if (code !== null && known[i] && !out.has(code)) out.set(code, { color: colors[i], hover: hoverLines(r, layer, context.locale).join("\n") });
+    if (code !== null && known[i] && !out.has(code)) out.set(code, { color: colors[i], hover: hoverOf(r, layer, context.locale) });
   });
   return out;
 };
@@ -745,20 +791,31 @@ export const addMapLayers = async (
   // Areas first, then lines, then points, so that points stay on top.
   [...layers].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]).forEach((l) => l.add());
 
-  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "queria-map-tip" });
+  const look = TIP[tone ?? "light"];
   // Touch screens send no mousemove, so a tap shows the same lines.
   const show = (e: MapLayerMouseEvent): void => {
     const f = e.features?.[0];
     const text = f ? hovers.get(f.layer.id)?.(f) : undefined;
-    if (!text) {
+    const hover = text ? readHover(text) : undefined;
+    if (!hover || (!hover.heading && hover.lines.length === 0)) {
       popup.remove();
       return;
     }
-    // The text comes from the data, so it is set as text, never as HTML. The popup is white in either theme.
-    const body = div("white-space:pre-line;font-size:12px;line-height:1.4;color:#171717", text);
-    popup.setLngLat(e.lngLat).setDOMContent(body).addTo(map);
+    popup.setLngLat(e.lngLat).setDOMContent(hoverElement(hover)).addTo(map);
+    const box = popup.getElement();
+    const content = box.querySelector<HTMLElement>(".maplibregl-popup-content");
+    if (content) Object.assign(content.style, { background: look.background, color: look.color, border: `1px solid ${look.border}`, borderRadius: "0", boxShadow: "none", padding: "6px 10px" });
+    // MapLibre draws the arrow as the colored border of the side it points from, which follows the anchor.
+    const arrow = box.querySelector<HTMLElement>(".maplibregl-popup-tip");
+    const anchor = [...box.classList].find((c) => c.startsWith(ANCHOR))?.slice(ANCHOR.length).split("-")[0];
+    const side = anchor && ARROW_SIDE[anchor];
+    if (arrow && side) arrow.style[side] = look.background;
   };
   const leave = () => popup.remove();
+  // Escape hides the hover, without moving the pointer.
+  const escape = (e: KeyboardEvent) => e.key === "Escape" && popup.remove();
+  document.addEventListener("keydown", escape);
   const ids = [...hovers.keys()];
   // The text of the topmost feature of each layer under the point. A row drawn by several map layers (a line and
   // its arrowhead) gives the same text once.
@@ -771,7 +828,7 @@ export const addMapLayers = async (
       if (seen.has(f.layer.id)) continue;
       seen.add(f.layer.id);
       const text = hovers.get(f.layer.id)?.(f);
-      if (text) texts.add(text);
+      if (text) texts.add(hoverText(readHover(text)));
     }
     return [...texts];
   };
@@ -786,6 +843,7 @@ export const addMapLayers = async (
     textAt,
     remove: () => {
       popup.remove();
+      document.removeEventListener("keydown", escape);
       ids.forEach((id) => {
         map.off("mousemove", id, show);
         map.off("click", id, show);

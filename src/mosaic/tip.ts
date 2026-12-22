@@ -101,3 +101,23 @@ export function tipOptions(plot: Spec, mark: Spec, { tone = "light", locale, tit
     ...options,
   };
 }
+
+const unsticking = new WeakSet<Element>();
+
+/**
+ * Keep the tips of the plots in an element from sticking on a click: a tip shows while the pointer is over a mark,
+ * and a click selects. Plot sticks a tip on a mouse's pointerdown, and has no option to stop it; it ignores the
+ * pointerdowns of other pointers, so the event is shown to it as one of no type. Selections read the target, not
+ * the pointer's type.
+ */
+export function unstickTips(el: Element): void {
+  if (unsticking.has(el)) return;
+  unsticking.add(el);
+  el.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e instanceof PointerEvent && e.pointerType === "mouse" && e.target instanceof SVGElement) Object.defineProperty(e, "pointerType", { value: "" });
+    },
+    { capture: true },
+  );
+}
