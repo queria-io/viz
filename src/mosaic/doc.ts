@@ -9,7 +9,7 @@ import type { SearchFn } from "../mosaic-map/map.js";
 import { linkDoc } from "./link.js";
 import { wholesOf } from "./whole.js";
 import type { DocApp } from "./render.js";
-import { selectedLine } from "./selected.js";
+import { followedIn, selectedLine } from "./selected.js";
 import { fromNames, hashOf, usedData } from "./theme.js";
 import { splitTextValues, textValues, type ValueSpec } from "./value.js";
 
@@ -265,9 +265,11 @@ const sized = (spec: Spec, width: number, height: number | null): Spec => {
   return spec;
 };
 
-/** Whether a click in the spec selects a row, by an interactor it writes */
-const togglesIn = (spec: Spec): boolean =>
-  (["plot", "map", "hconcat", "vconcat"] as const).some((k) => Array.isArray(spec[k]) && spec[k].some((s: Spec) => /^toggle/.test(String(s.select)) || togglesIn(s)));
+/** What a click in the spec sets, by the interactors it writes */
+const togglesIn = (spec: Spec): string[] =>
+  (["plot", "map", "hconcat", "vconcat"] as const).flatMap((k) =>
+    Array.isArray(spec[k]) ? spec[k].flatMap((s: Spec) => [...(/^toggle/.test(String(s.select)) ? [String(s.as).replace(/^\$/, "")] : []), ...togglesIn(s)]) : [],
+  );
 
 /** The tab a block is shown in: undefined when the document has no tabs */
 const tabOf = (doc: Doc, block: DocBlock): string | undefined => (doc.tabs?.length ? (block.tab ?? doc.tabs[0].id) : undefined);
@@ -356,14 +358,15 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   const { frames, selected } = layout(el, doc, theme, narrow, options.text, (tab) => showTab(tab));
   const root = el.firstElementChild;
   const specs = frames.filter((f): f is typeof f & { block: { type: "spec"; spec: Spec } } => f.block.type === "spec");
-  // The tabs with something to click that other blocks follow, and what the clicks selected
-  const clickable = new Set(specs.filter(({ block }) => links.has(block.id) || togglesIn(block.spec)).map(({ block }) => tabOf(doc, block)));
-  const line = selectedLine(selected, { locale });
   // The numbers in the text are value inputs of the same coordinator, so they change with the views.
   const valueTargets = (f: { values: ReturnType<typeof valueSlots> }) => f.values.flatMap(({ el, spec }) => (spec ? [{ el: el as HTMLElement, spec: spec as Spec }] : []));
   const metadata = options.onMetadata && metadataSlots(doc, options.onMetadata);
   const header = metadata ? valueTargets(metadata) : [];
   const read = [...specs.map((f) => f.block.spec), ...frames.flatMap(valueTargets).map((t) => t.spec), ...header.map((t) => t.spec)];
+  // The tabs with something to click that a figure follows, and what the clicks selected
+  const followed = followedIn(read, doc.params);
+  const clickable = new Set(specs.filter(({ block }) => links.has(block.id) || togglesIn(block.spec).some((n) => followed.has(n))).map(({ block }) => tabOf(doc, block)));
+  const line = selectedLine(selected, { locale });
   // The height left for the figure: the block's rows without the card's room, its title and its description, which can wrap.
   const roomOf = (block: DocBlock, { h }: Place, box: HTMLElement): number => {
     const above = box.querySelector<HTMLElement>(":scope > .queria-block-description");
@@ -407,7 +410,7 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
       for (const t of targets) await a.draw([t]).catch((e: unknown) => (t.el.textContent = e instanceof Error ? e.message : String(e)));
       if (following) return;
       following = true;
-      line.follow(a.params);
+      line.follow(new Map([...a.params].filter(([name]) => followed.has(name))));
     });
   };
   const data = doc.data ?? {};

@@ -1,6 +1,7 @@
 // The line that names what the clicks on a document have selected, each with a button that lets it go. It stays on view
 // while the page scrolls, so a view that changes off the screen does not go unnoticed.
 import { isSelection, type Param, type Selection, type SelectionClause } from "@uwdata/mosaic-core";
+import { includedBy } from "./include.js";
 
 /** What selects can say what it selected, such as the name of an area selected by its code */
 export type Described = { describe?: () => string | undefined };
@@ -27,11 +28,28 @@ export const clauseText = (clause: SelectionClause): string => {
   return value.map((row) => (Array.isArray(row) ? row.map(textOf).join(" ") : textOf(row))).join(", ");
 };
 
-
 /** The clauses the clicks have set, each once: a Selection holds those of the ones it includes too. */
 export const heldBy = (params: ReadonlyMap<string, Param<unknown> | Selection>): SelectionClause[] => {
   const all = [...params.values()].flatMap((p) => (isSelection(p) ? p.clauses : []));
   return all.filter((c, i) => c.value !== null && c.value !== undefined && !isInput(c.source) && all.findIndex((d) => d.source === c.source) === i);
+};
+
+/** The names in `filterBy`, at any depth of a spec */
+const filtersIn = (spec: unknown): string[] =>
+  Array.isArray(spec)
+    ? spec.flatMap(filtersIn)
+    : typeof spec === "object" && spec !== null
+      ? Object.entries(spec).flatMap(([k, v]) => (k === "filterBy" && typeof v === "string" ? [v.replace(/^\$/, "")] : filtersIn(v)))
+      : [];
+
+/**
+ * The params that filter a view of the document, and the ones those include. The page may read the others by itself, for
+ * example to show the details of a point of a map: a click on that changes no figure here.
+ */
+export const followedIn = (specs: readonly unknown[], params: Readonly<Record<string, unknown>> = {}): ReadonlySet<string> => {
+  const reach = (names: readonly string[], seen: ReadonlySet<string>): ReadonlySet<string> =>
+    names.reduce((all, n) => (all.has(n) ? all : reach(includedBy(params[n]), new Set([...all, n]))), seen);
+  return reach(specs.flatMap(filtersIn), new Set());
 };
 
 export const selectedLine = (el: HTMLElement, { locale }: { locale?: string } = {}) => {
