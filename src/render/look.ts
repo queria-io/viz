@@ -12,6 +12,33 @@ export const TONES = {
   dark: { fg: "#f4f4f5", muted: "#a1a1aa", border: "#2c2c31", base: "#71717a", accent: "#a985e6" },
 } as const;
 
+/**
+ * Colors a spec names by their role, as "var(--queria-main)": each has one color for a light page and one for a dark
+ * page. `on-` is the text drawn on the color.
+ * - main: what the chart is about; soft and strong: parts of the same thing, such as age groups
+ * - accent: what to look at next to the main color
+ * - quiet: what the main color is compared with
+ * - ink and card: text on a card, and the card itself, such as the outline of text drawn over marks
+ */
+export const ROLES = {
+  light: {
+    main: "#3460fb", "on-main": "#ffffff",
+    soft: "#c5d7fb", "on-soft": "#1a1a1a",
+    strong: "#0017c1", "on-strong": "#ffffff",
+    accent: "#d2a400", "on-accent": "#1a1a1a",
+    quiet: "#cccccc", "on-quiet": "#1a1a1a",
+    ink: "#18181b", card: "#ffffff",
+  },
+  dark: {
+    main: "#7096f8", "on-main": "#0b1020",
+    soft: "#34456f", "on-soft": "#ffffff",
+    strong: "#c5d7fb", "on-strong": "#0b1020",
+    accent: "#f2c94c", "on-accent": "#1a1a1a",
+    quiet: "#55555e", "on-quiet": "#ffffff",
+    ink: "#f4f4f5", card: "#2b2b2f",
+  },
+} as const;
+
 /** The page's font, unless it is the browser's default serif: pages that set no font get a sans-serif. */
 export const fontOf = (family: string): string | undefined =>
   family === "" || /^("?times new roman"?|"?times"?|serif|-webkit-standard)$/i.test(family.split(",")[0].trim()) ? undefined : family;

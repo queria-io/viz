@@ -2,7 +2,8 @@
 // points in the squares of Japan's grid square codes (地域メッシュ) in DuckDB. deck.gl is loaded on first use.
 import type { IControl, Map as MapLibreMap } from "maplibre-gl";
 import { colorScale, type AddedMapLayer, type MapLayer } from "./layers.js";
-import { LAYER_COLORS, PALETTES, RAMP } from "./palette.js";
+import type { Tone } from "./tone.js";
+import { LAYER_COLORS, PALETTES, RAMP, RAMP_DARK } from "./palette.js";
 
 /** A result of Mosaic's coordinator, read by its columns */
 export type ArrowTable = {
@@ -115,7 +116,7 @@ export class DeckPoints {
     return [...s.layers.values()].filter((l) => l !== null);
   }
 
-  async draw(table: ArrowTable, layer: DotLayer, { index = 0, locale }: { index?: number; locale?: string }): Promise<{ layers: AddedMapLayer[]; remove: () => void }> {
+  async draw(table: ArrowTable, layer: DotLayer, { index = 0, locale, tone }: { index?: number; locale?: string; tone?: Tone }): Promise<{ layers: AddedMapLayer[]; remove: () => void }> {
     const s = this.shared();
     const [overlay, { ScatterplotLayer }] = await Promise.all([s.overlay, import("@deck.gl/layers")]);
     this.current = overlay;
@@ -131,7 +132,7 @@ export class DeckPoints {
       distinct.map((v) => ({ v })),
       layer.color ? "v" : undefined,
       () => true,
-      { scale: layer.scale, ramp: layer.palette ? PALETTES[layer.palette] : RAMP, fixed, locale, ends: layer.ends, domain: layer.domain },
+      { scale: layer.scale, ramp: layer.palette ? PALETTES[layer.palette] : tone === "dark" ? RAMP_DARK : RAMP, fixed, locale, ends: layer.ends, domain: layer.domain },
     );
     const colorOf = new Map(distinct.map((v, i) => [v, rgba(scaled.colors[i], layer.opacity ?? 0.9)]));
     const fill = new Uint8Array(n * 4);
