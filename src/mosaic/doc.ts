@@ -128,6 +128,7 @@ const styleOf = (tone: Tone): string => {
 .queria-doc.queria-${tone} .queria-card{box-sizing:border-box;padding:${PAD.y - 1}px ${PAD.x - 1}px;border:1px solid ${border};border-radius:10px;background:var(--queria-theme-card,var(--queria-card,${card}))}
 .queria-doc.queria-${tone} .queria-block-description{margin:-4px 0 8px;font-size:13px;line-height:1.5;color:${muted}}
 .queria-doc.queria-${tone} .queria-block-description b{color:${fg};font-weight:600}
+.queria-doc.queria-${tone} :is(svg,[class*=-swatches],.queria-legend){-webkit-user-select:none;user-select:none;cursor:default}
 .queria-doc.queria-${tone} .queria-card .queria-map{border-radius:6px;overflow:hidden}
 .queria-doc.queria-${tone} .maplibregl-ctrl-attrib{background:${credit};color:${muted}}
 .queria-doc.queria-${tone} .maplibregl-ctrl-attrib a{color:inherit}
