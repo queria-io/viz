@@ -43,7 +43,17 @@ export const crossesZero = (ranges: readonly { lo?: unknown; hi?: unknown }[]): 
 };
 
 /**
- * The spec with a diverging color scale around 0 when the numbers its marks are colored by cross 0, at any depth of
+ * Whether a column holds colors (#3b82f6, rgb(…)) rather than values to color by. Read from its smallest and largest
+ * value: when both start with the same "#" or "rgb(", every value between them does too.
+ */
+export const holdsColors = ({ lo, hi }: { lo?: unknown; hi?: unknown }): boolean => {
+  const start = (v: unknown) => (typeof v === "string" ? /^(#|rgba?\(|hsla?\()/.exec(v)?.[0] : undefined);
+  return start(lo) !== undefined && start(lo) === start(hi);
+};
+
+/**
+ * The spec with the colors its marks are colored by when their columns hold colors, drawn as written and without a
+ * legend, or else a diverging color scale around 0 when the numbers its marks are colored by cross 0, at any depth of
  * hconcat and vconcat. `range` reads the smallest and largest value of a part; a part it cannot read is left out.
  */
 export const signedColors = async (spec: Spec, range: (part: ColorPart) => Promise<{ lo?: unknown; hi?: unknown }>): Promise<Spec> => {
@@ -53,5 +63,6 @@ export const signedColors = async (spec: Spec, range: (part: ColorPart) => Promi
   const parts = colorParts(spec);
   if (parts.length === 0) return spec;
   const ranges = await Promise.all(parts.map((p) => range(p).catch(() => ({ lo: null, hi: null }))));
+  if (ranges.every(holdsColors)) return { ...spec, colorScale: "identity" };
   return crossesZero(ranges) ? { ...spec, colorScale: "diverging", colorPivot: 0 } : spec;
 };

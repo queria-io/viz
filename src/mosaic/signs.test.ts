@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorParts, crossesZero, signedColors } from "./signs.js";
+import { colorParts, crossesZero, holdsColors, signedColors } from "./signs.js";
 
 const dot = (fill: unknown) => ({ mark: "dot", data: { from: "d" }, x: "x", y: "y", fill });
 
@@ -28,7 +28,21 @@ describe("crossesZero", () => {
   });
 });
 
+describe("holdsColors", () => {
+  it("holds when the smallest and largest value start as the same kind of color", () => {
+    expect(holdsColors({ lo: "#3b82f6", hi: "#94a3b8" })).toBe(true);
+    expect(holdsColors({ lo: "rgb(1,2,3)", hi: "rgb(9,9,9)" })).toBe(true);
+    expect(holdsColors({ lo: "#3b82f6", hi: "rgb(9,9,9)" })).toBe(false);
+    expect(holdsColors({ lo: "東京都", hi: "#3b82f6" })).toBe(false);
+    expect(holdsColors({ lo: -1, hi: 1 })).toBe(false);
+    expect(holdsColors({ lo: null, hi: null })).toBe(false);
+  });
+});
+
 describe("signedColors", () => {
+  it("draws colors written in the column as they are", async () => {
+    expect(await signedColors({ plot: [dot("__color")] }, async () => ({ lo: "#3b82f6", hi: "#94a3b8" }))).toEqual({ plot: [dot("__color")], colorScale: "identity" });
+  });
   it("makes the scale diverge around 0 when the values cross it", async () => {
     expect(await signedColors({ plot: [dot("v")] }, async () => ({ lo: -2, hi: 3 }))).toEqual({ plot: [dot("v")], colorScale: "diverging", colorPivot: 0 });
   });

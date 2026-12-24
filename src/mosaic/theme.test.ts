@@ -90,6 +90,12 @@ describe("withLook legend", () => {
     const own = plotOf({ plot: [{ mark: "dot", data: { from: "t" }, x: "a", y: "b", fill: "kind" }, { legend: "color", as: "$pick" }] });
     expect(own.filter((e) => "legend" in e)).toHaveLength(1);
   });
+
+  it("adds none, and no colors of its own, for a column of colors drawn as written", () => {
+    const spec = withLook({ plot: [{ mark: "barX", data: { from: "t" }, x: "n", y: "k", fill: "__color" }], colorScale: "identity" });
+    expect(spec.plot).not.toContainEqual({ legend: "color" });
+    expect(spec.colorInterpolate).toBeUndefined();
+  });
 });
 
 describe("withLook reading", () => {

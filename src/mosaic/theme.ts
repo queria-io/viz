@@ -142,7 +142,7 @@ const withFormats = (o: Spec, locale?: string): Spec =>
  * Plot's colors. A spec that sets its own colors keeps them.
  */
 const numberColors = (spec: Spec, { ramp }: Theme): Spec => {
-  if (["colorScheme", "colorRange", "colorInterpolate"].some((k) => k in spec)) return {};
+  if (["colorScheme", "colorRange", "colorInterpolate"].some((k) => k in spec) || spec.colorScale === "identity") return {};
   const diverging = "colorPivot" in spec || (typeof spec.colorScale === "string" && spec.colorScale.startsWith("diverging"));
   const stops = diverging ? DIVERGING : ramp;
   return { colorInterpolate: (t: number) => mix(stops, Math.min(1, Math.max(0, t))) };
@@ -267,9 +267,12 @@ const lookOfPlot = (plot: Spec, entries: unknown[], options: LookOptions): unkno
 const colorsByColumn = (e: unknown): boolean =>
   isObject(e) && typeof e.mark === "string" && (["fill", "stroke"] as const).some((k) => typeof e[k] === "string" && !isColor(e[k]));
 
-/** The plot's entries with a color legend when a mark colors by a column and the plot has no legend of its own. */
-const withLegend = (entries: unknown[]): unknown[] =>
-  entries.some((e) => isObject(e) && "legend" in e) || !entries.some(colorsByColumn) ? entries : [...entries, { legend: "color" }];
+/**
+ * The plot's entries with a color legend when a mark colors by a column and the plot has no legend of its own. Colors
+ * drawn as written (an identity scale) name nothing, so they get none.
+ */
+const withLegend = (spec: Spec, entries: unknown[]): unknown[] =>
+  spec.colorScale === "identity" || entries.some((e) => isObject(e) && "legend" in e) || !entries.some(colorsByColumn) ? entries : [...entries, { legend: "color" }];
 
 /**
  * The name of the colors on hover and in a ramp legend: the column the marks color by, as for x and y. Plot would
@@ -307,7 +310,7 @@ export const withLook = (named: Spec, options: LookOptions = {}): Spec => {
     const axes = axesOf(spec, locale);
     const ground = groundOf({ ...gridOf(spec), ...spec }, theme);
     const style = { fontFamily: font, fontSize: "14px", color: TONES[tone].muted, background: "transparent" };
-    return { ...numberColors(spec, theme), ...colorLabel(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...axes, ...bottomMargin({ ...axes, ...spec }), ...gridOf(spec), ...withFormats(spec, locale), ...ground.attributes, style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: [...ground.marks, ...withLegend(lookOfPlot(spec, spec.plot, options))] };
+    return { ...numberColors(spec, theme), ...colorLabel(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...axes, ...bottomMargin({ ...axes, ...spec }), ...gridOf(spec), ...withFormats(spec, locale), ...ground.attributes, style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: [...ground.marks, ...withLegend(spec, lookOfPlot(spec, spec.plot, options))] };
   }
   if (Array.isArray(spec.map)) {
     const { map, ...attributes } = spec;
