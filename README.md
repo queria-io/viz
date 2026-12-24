@@ -133,7 +133,7 @@ await renderDoc(el, doc, { connection: q });
 const rows = await q.sql(sql);
 ```
 
-SQL that calls `ST_*` functions loads the DuckDB spatial extension on first use.
+SQL that calls `ST_*` functions loads the DuckDB spatial extension on first use. `ST_Distance_Sphere`, the `ST_*_Spheroid` functions and `ST_Transform` on EPSG:4326 read points as (latitude, longitude); wrap a (longitude, latitude) geometry in `ST_FlipCoordinates`.
 
 To read datasets that are not public, pass a data token (`qd_...`) or a function that returns one: `connect({ datasets, token })`. The token is sent to the Queria API and to the hosts of the declared datasets. DuckDB is shared by the page, so use one token per page.
 
