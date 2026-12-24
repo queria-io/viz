@@ -142,7 +142,9 @@ const draw = (group: SVGGElement, labels: readonly Label[], ends: readonly End[]
     Object.entries(attributes).forEach(([k, v]) => el.setAttribute(k, String(v)));
     return el;
   };
-  const layer = make("g", { "aria-label": "value label", "font-size": SIZE, "pointer-events": "none", "font-variant": "tabular-nums" });
+  // Plot moves the group of each facet into its place with a transform: the labels of a facet go with it.
+  const place = group.getAttribute("transform");
+  const layer = make("g", { "aria-label": "value label", "font-size": SIZE, "pointer-events": "none", "font-variant": "tabular-nums", ...(place && { transform: place }) });
   layer.append(
     ...ends.map((e) => make("circle", { cx: e.x, cy: e.y, r: 3.5, fill: e.color })),
     ...labels.map(({ x, y, text, anchor, fill }) => {
