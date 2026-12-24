@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fittedMargins, inTwoLines } from "./fit.js";
+import { fittedMargins, inTwoLines, takenEdges } from "./fit.js";
 
 describe("fittedMargins", () => {
   const figure = { left: 100, right: 740 };
@@ -12,6 +12,14 @@ describe("fittedMargins", () => {
   });
   it("widens the right margin for labels of an axis on the right", () => {
     expect(fittedMargins(figure, [{ left: 700, right: 750 }], margins)).toEqual({ left: 40, right: 34 });
+  });
+  it("starts the labels past the name of the axis turned on its side", () => {
+    const taken = takenEdges(figure, [{ left: 100, right: 114, top: 50, bottom: 110 }]);
+    expect(taken).toEqual({ left: 18, right: 0 });
+    expect(fittedMargins(figure, [{ left: 105, right: 136 }], margins, taken)).toEqual({ left: 57, right: 20 });
+  });
+  it("takes no room for a name written across, as the y label above a number axis is", () => {
+    expect(takenEdges(figure, [{ left: 100, right: 160, top: 0, bottom: 14 }])).toEqual({ left: 0, right: 0 });
   });
 });
 

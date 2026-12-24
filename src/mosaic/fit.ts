@@ -6,19 +6,38 @@ import { focusOnClick, markClickable, showWholes } from "./focus.js";
 import { widthOf } from "./labels.js";
 import { thinLabels } from "./thin.js";
 
-type Box = { left: number; right: number };
+type Box = { left: number; right: number; top?: number; bottom?: number };
 type Margins = { left: number; right: number };
 
 /** Tick labels of the y axes (and of a band of rows), whose width the margins have to hold */
 const LABELS = '[aria-label="y-axis tick label"] text, [aria-label="fy-axis tick label"] text';
 
+/**
+ * Names of the y axes, which Plot writes turned on its side at the edge of the figure for a band of names (and of rows):
+ * the tick labels have to start past them
+ */
+const NAMES = '[aria-label="y-axis label"] text, [aria-label="fy-axis label"] text';
+
 /** Room kept between a label and the edge of the figure */
 const PAD = 4;
 
-/** The margins that hold the labels, or null when the current ones do */
-export const fittedMargins = (figure: Box, labels: readonly Box[], margins: Margins): Margins | null => {
-  const left = Math.max(0, ...labels.map((l) => figure.left - l.left));
-  const right = Math.max(0, ...labels.map((l) => l.right - figure.right));
+/**
+ * The room at the left and right edges that the names of the axes turned on their side take: the boxes taller than
+ * they are wide, on that half of the figure
+ */
+export const takenEdges = (figure: Box, names: readonly Box[]): Margins => {
+  const upright = names.filter((n) => n.top !== undefined && n.bottom !== undefined && n.bottom - n.top > n.right - n.left);
+  const middle = (figure.left + figure.right) / 2;
+  return {
+    left: Math.max(0, ...upright.filter((n) => n.right <= middle).map((n) => n.right - figure.left + PAD)),
+    right: Math.max(0, ...upright.filter((n) => n.left >= middle).map((n) => figure.right - n.left + PAD)),
+  };
+};
+
+/** The margins that hold the labels, past the room the names of the axes take, or null when the current ones do */
+export const fittedMargins = (figure: Box, labels: readonly Box[], margins: Margins, taken: Margins = { left: 0, right: 0 }): Margins | null => {
+  const left = Math.max(0, ...labels.map((l) => figure.left + taken.left - l.left));
+  const right = Math.max(0, ...labels.map((l) => l.right - (figure.right - taken.right)));
   if (left === 0 && right === 0) return null;
   return {
     left: left > 0 ? Math.ceil(margins.left + left + PAD) : margins.left,
@@ -101,14 +120,15 @@ export const fitPlots = (root: Element, { tone = "light", onError }: { tone?: To
       // The figure can be drawn narrower than its width (max-width: 100%): measure in the figure's own units
       const box = svg.getBoundingClientRect();
       const scale = box.width > 0 ? Number(svg.getAttribute("width") ?? box.width) / box.width : 1;
-      const unit = (r: DOMRect): Box => ({ left: (r.left - box.left) * scale, right: (r.right - box.left) * scale });
+      const unit = (r: DOMRect): Box => ({ left: (r.left - box.left) * scale, right: (r.right - box.left) * scale, top: r.top * scale, bottom: r.bottom * scale });
       const texts = [...svg.querySelectorAll(LABELS)];
       const broken = breakLabels(texts, box.width * LABEL_SHARE);
       const labels = texts.map((t) => unit(t.getBoundingClientRect()));
       const margins = { left: Number(plot.getAttribute("marginLeft") ?? 40), right: Number(plot.getAttribute("marginRight") ?? 20) };
-      // Broken labels leave the figure the room they no longer take.
-      const spare = broken ? Math.floor(Math.min(...labels.map((l) => l.left)) - PAD) : 0;
-      return spare > 1 ? { ...margins, left: margins.left - spare } : fittedMargins(unit(box), labels, margins);
+      const taken = takenEdges(unit(box), [...svg.querySelectorAll(NAMES)].map((t) => unit(t.getBoundingClientRect())));
+      // Broken labels leave the figure the room they no longer take, up to the names of the axes.
+      const spare = broken ? Math.floor(Math.min(...labels.map((l) => l.left)) - Math.max(PAD, taken.left)) : 0;
+      return spare > 1 ? { ...margins, left: margins.left - spare } : fittedMargins(unit(box), labels, margins, taken);
     };
     plot.render = async () => {
       await render();

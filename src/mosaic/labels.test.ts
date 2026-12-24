@@ -20,6 +20,14 @@ describe("value labels", () => {
     const data = [["a", 0.1], ["b", 0.2], ["c", 0.7], ["d", 0.001]].map(([part, n]) => ({ all: "計", part, n }));
     expect((await labels({ plot: [{ mark: "barX", data, x: "n", y: "all", fill: "part" }], xTickFormat: "percent" })).sort()).toEqual(["10%", "20%", "70%"]);
   });
+  it("writes the values of each facet in that facet", async () => {
+    const data = ["A", "B"].flatMap((p, i) => [{ p, s: "s1", n: 10 + i }, { p, s: "s2", n: 30 + i }]);
+    const svg = new DOMParser().parseFromString(await specSvg({ plot: [{ mark: "barX", data, x: "n", y: "s", fy: "p" }] }, { width: 600 }), "image/svg+xml");
+    const layers = [...svg.querySelectorAll("[aria-label='value label']")];
+    const facets = [...svg.querySelectorAll("[aria-label='bar'] > g:not([aria-label])")];
+    expect(layers.map((l) => l.getAttribute("transform"))).toEqual(facets.map((f) => f.getAttribute("transform")));
+    expect(new Set(layers.map((l) => l.getAttribute("transform"))).size).toBe(2);
+  });
   it("writes the last value of each line, one below the other where they would touch", async () => {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const group = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "g"));
