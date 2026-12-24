@@ -112,12 +112,17 @@ export const isSpatialMissing = (message: string): boolean =>
 const spatial = new WeakMap<AsyncDuckDB, Promise<void>>();
 const spatialLoaded = new WeakSet<AsyncDuckDB>();
 
+// DuckDB 2.0 refuses ST_Distance_Sphere, the ST_*_Spheroid functions and ST_Transform until the axis
+// order is set. false keeps the order of DuckDB 1.x, (latitude, longitude), so SQL written for it
+// gives the same distances. GLOBAL, because each query may run on its own connection.
+const LOAD_SPATIAL = "INSTALL spatial; LOAD spatial; SET GLOBAL geometry_always_xy = false";
+
 export const loadSpatial = (db: AsyncDuckDB): Promise<void> => {
   const found = spatial.get(db);
   if (found) return found;
   const p = db
     .connect()
-    .then((conn) => conn.query("INSTALL spatial; LOAD spatial").finally(() => conn.close()))
+    .then((conn) => conn.query(LOAD_SPATIAL).finally(() => conn.close()))
     .then(() => {
       spatialLoaded.add(db);
     })

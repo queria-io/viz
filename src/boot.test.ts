@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { authPatch, isSpatialMissing, needsSpatial } from "./boot.js";
+import type { AsyncDuckDB } from "@duckdb/duckdb-wasm";
+import { authPatch, isSpatialMissing, loadSpatial, needsSpatial } from "./boot.js";
 
 type Listener = (event: { data: unknown; stopImmediatePropagation: () => void }) => void;
 
@@ -49,6 +50,12 @@ describe("authPatch", () => {
 });
 
 describe("spatial", () => {
+  it("sets the axis order for every connection when it loads the extension", async () => {
+    const queries: string[] = [];
+    const conn = { query: async (sql: string) => void queries.push(sql), close: async () => undefined };
+    await loadSpatial({ connect: async () => conn } as unknown as AsyncDuckDB);
+    expect(queries).toEqual(["INSTALL spatial; LOAD spatial; SET GLOBAL geometry_always_xy = false"]);
+  });
   it("finds ST_ calls", () => {
     expect(needsSpatial("select st_area(geom) from t")).toBe(true);
     expect(needsSpatial("select first_name from t")).toBe(false);
