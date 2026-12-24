@@ -1,5 +1,6 @@
 // Plot's margins are fixed numbers, so long tick labels (large numbers, names on a band axis) are cut at the edge of
-// the figure. After a plot draws, widen the margin on the side its labels spill over and draw it once more.
+// the figure, and so are the texts of marks at the end of the scale (the number past the longest bar) and names turned
+// under the x axis. After a plot draws, widen the margin on the side its labels spill over and draw it once more.
 
 import type { Tone } from "../render/look.js";
 import { focusOnClick, markClickable, showWholes } from "./focus.js";
@@ -8,6 +9,7 @@ import { thinLabels } from "./thin.js";
 
 type Box = { left: number; right: number; top?: number; bottom?: number };
 type Margins = { left: number; right: number };
+type Spill = Margins & { bottom: number };
 
 /** Tick labels of the y axes (and of a band of rows), whose width the margins have to hold */
 const LABELS = '[aria-label="y-axis tick label"] text, [aria-label="fy-axis tick label"] text';
@@ -17,6 +19,15 @@ const LABELS = '[aria-label="y-axis tick label"] text, [aria-label="fy-axis tick
  * the tick labels have to start past them
  */
 const NAMES = '[aria-label="y-axis label"] text, [aria-label="fy-axis label"] text';
+
+/** Tick labels of the x axis, which reach below the figure when they are turned */
+const X_LABELS = '[aria-label="x-axis tick label"] text';
+
+/** Texts written by marks, such as the value past the end of a bar */
+const TEXTS = '[aria-label="text"] text';
+
+/** The part of the figure's width or height that a margin can take for the texts of marks and turned names, however often it draws */
+const SPILL_SHARE = 1 / 3;
 
 /** Room kept between a label and the edge of the figure */
 const PAD = 4;
@@ -42,6 +53,20 @@ export const fittedMargins = (figure: Box, labels: readonly Box[], margins: Marg
   return {
     left: left > 0 ? Math.ceil(margins.left + left + PAD) : margins.left,
     right: right > 0 ? Math.ceil(margins.right + right + PAD) : margins.right,
+  };
+};
+
+/** The margins with room for the texts of marks past the sides of the figure, and for the names under the x axis below it */
+export const spillMargins = (figure: Required<Box>, texts: readonly Box[], names: readonly Required<Box>[], margins: Spill): Spill => {
+  const room = (margin: number, over: readonly number[], size: number): number => {
+    const most = Math.max(0, ...over);
+    return most > 0 ? Math.max(margin, Math.ceil(Math.min(margin + most + PAD, size * SPILL_SHARE))) : margin;
+  };
+  const width = figure.right - figure.left;
+  return {
+    left: room(margins.left, texts.map((t) => figure.left - t.left), width),
+    right: room(margins.right, texts.map((t) => t.right - figure.right), width),
+    bottom: room(margins.bottom, names.map((n) => n.bottom - figure.bottom), figure.bottom - figure.top),
   };
 };
 
@@ -114,13 +139,13 @@ export const fitPlots = (root: Element, { tone = "light", onError }: { tone?: To
       }
     };
     // Break the labels that are too long, and give the margins that hold the labels when the current ones do not.
-    const fit = (): Margins | null => {
+    const fit = (): Record<string, number> | null => {
       const svg = plot.element.querySelector("svg");
       if (!svg?.isConnected) return null;
       // The figure can be drawn narrower than its width (max-width: 100%): measure in the figure's own units
       const box = svg.getBoundingClientRect();
       const scale = box.width > 0 ? Number(svg.getAttribute("width") ?? box.width) / box.width : 1;
-      const unit = (r: DOMRect): Box => ({ left: (r.left - box.left) * scale, right: (r.right - box.left) * scale, top: r.top * scale, bottom: r.bottom * scale });
+      const unit = (r: DOMRect): Required<Box> => ({ left: (r.left - box.left) * scale, right: (r.right - box.left) * scale, top: r.top * scale, bottom: r.bottom * scale });
       const texts = [...svg.querySelectorAll(LABELS)];
       const broken = breakLabels(texts, box.width * LABEL_SHARE);
       const labels = texts.map((t) => unit(t.getBoundingClientRect()));
@@ -128,14 +153,22 @@ export const fitPlots = (root: Element, { tone = "light", onError }: { tone?: To
       const taken = takenEdges(unit(box), [...svg.querySelectorAll(NAMES)].map((t) => unit(t.getBoundingClientRect())));
       // Broken labels leave the figure the room they no longer take, up to the names of the axes.
       const spare = broken ? Math.floor(Math.min(...labels.map((l) => l.left)) - Math.max(PAD, taken.left)) : 0;
-      return spare > 1 ? { ...margins, left: margins.left - spare } : fittedMargins(unit(box), labels, margins, taken);
+      const fitted = spare > 1 ? { ...margins, left: margins.left - spare } : fittedMargins(unit(box), labels, margins, taken);
+      const boxesOf = (selector: string): Required<Box>[] => [...svg.querySelectorAll(selector)].filter((t) => t.textContent).map((t) => unit(t.getBoundingClientRect()));
+      const bottom = Number(plot.getAttribute("marginBottom") ?? 30);
+      const spill = spillMargins(unit(box), boxesOf(TEXTS), boxesOf(X_LABELS), { ...margins, bottom });
+      if (!fitted && spill.left === margins.left && spill.right === margins.right && spill.bottom === bottom) return null;
+      return {
+        marginLeft: spill.left > margins.left ? Math.max(spill.left, fitted?.left ?? 0) : (fitted?.left ?? margins.left),
+        marginRight: Math.max(spill.right, fitted?.right ?? 0),
+        ...(spill.bottom > bottom ? { marginBottom: spill.bottom } : {}),
+      };
     };
     plot.render = async () => {
       await render();
       const fitted = fit();
       if (fitted) {
-        plot.setAttribute("marginLeft", fitted.left, { silent: true });
-        plot.setAttribute("marginRight", fitted.right, { silent: true });
+        Object.entries(fitted).forEach(([name, value]) => plot.setAttribute(name, value, { silent: true }));
         await render();
         fit();
       }
