@@ -21,6 +21,7 @@ import type { ValueOptions } from "./value.js";
 import { linkPlot, type FocusPlot } from "./focus.js";
 import { dropReplaced } from "./include.js";
 import type { PlotLink } from "./link.js";
+import { keepLinks } from "./href.js";
 import { followingMenu } from "./menu.js";
 import { queriaRange, type RangeOptions } from "./range.js";
 import { keptSlider } from "./slider.js";
@@ -226,6 +227,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       pairWholes(active);
       fitPlots(element, { tone: options.tone, onError: options.onError });
       placePlotLegends(element);
+      [...element.children].forEach(keepLinks);
       if (first) dropReplaced(active, declared);
       if (first) setValues(active, values);
       first = false;
