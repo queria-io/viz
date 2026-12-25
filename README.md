@@ -135,7 +135,7 @@ const rows = await q.sql(sql);
 
 SQL that calls `ST_*` functions loads the DuckDB spatial extension on first use. `ST_Distance_Sphere`, the `ST_*_Spheroid` functions and `ST_Transform` on EPSG:4326 read points as (latitude, longitude); wrap a (longitude, latitude) geometry in `ST_FlipCoordinates`.
 
-To read datasets that are not public, pass a data token (`qd_...`) or a function that returns one: `connect({ datasets, token })`. The token is sent to the Queria API and to the hosts of the declared datasets. DuckDB is shared by the page, so use one token per page.
+To read datasets that are not public, pass a data token (`qd_...`) or a function that returns one: `connect({ datasets, token })`. The token is sent to the Queria API and to the files of the declared datasets. DuckDB is shared by the page, so use one token per page.
 
 Under each table and number that ran SQL, a folded "SQL" section shows the query and links to queria.io, where readers can rerun and change it without signing in, and save it as a report. In JavaScript, `await q.shareUrl(sql)` returns the link. Without a connection, `shareLink(sharePayload(sql, [{ alias: "e_gov", qualifiedName: "queria/e_gov" }]))` makes the same URL. Write each table as one SQL statement, with its steps as `WITH` clauses, so the link carries everything needed to reproduce it.
 
