@@ -23,6 +23,7 @@ import { dropReplaced } from "./include.js";
 import type { PlotLink } from "./link.js";
 import { keepLinks } from "./href.js";
 import { followingMenu } from "./menu.js";
+import { queriaSearch } from "./search.js";
 import { queriaRange, type RangeOptions } from "./range.js";
 import { keptSlider } from "./slider.js";
 import { argParams, argValues, declaredValue, isCompute, paramValue, tableStatements, type ComputeData, type ComputeFn, type ComputeTable } from "./compute.js";
@@ -119,7 +120,8 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       table: (o: TableOptions) => queriaTable(coordinator, o, options.locale),
       kpi: (o: KpiOptions) => queriaKpi(coordinator, o, options.locale, active),
       value: (o: ValueOptions) => queriaValue(coordinator, o, options.locale, active),
-      menu: (o: Parameters<typeof followingMenu>[1]) => followingMenu(coordinator, o),
+      menu: (o: Parameters<typeof followingMenu>[1]) => followingMenu(coordinator, o, options.locale),
+      search: (o: Parameters<typeof queriaSearch>[1]) => queriaSearch(coordinator, o, options.locale),
       range: (o: RangeOptions) => queriaRange(coordinator, o),
       slider: (o: Parameters<typeof keptSlider>[1]) => keptSlider(coordinator, o),
     },

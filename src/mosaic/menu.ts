@@ -1,6 +1,6 @@
 // Mosaic's menu, showing what its Selection holds when another view sets it: after a click on a bar or an area, the menu
-// names what the page is filtered by, and its first option clears it. Mosaic 0.35.1 only follows a Param. Remove this file
-// once Mosaic follows a Selection.
+// names what the page is filtered by, and its first option clears it. Mosaic 0.35.1 only follows a Param. The first
+// option of a menu that reads a column is in the page's language, where Mosaic writes "All".
 import { isSelection, type MosaicClient, type Selection } from "@uwdata/mosaic-core";
 import { Menu } from "@uwdata/mosaic-inputs";
 
@@ -13,8 +13,11 @@ const valuesOf = (selection: Selection, field: string): unknown[] =>
   );
 
 class FollowingMenu extends Menu {
-  constructor(options: MenuOptions) {
+  readonly #all: string;
+
+  constructor(options: MenuOptions, all: string) {
     super(options);
+    this.#all = all;
     // The other kinds of Selection keep the menu's own choice next to what the other views select.
     if (isSelection(this.selection) && this.selection.single) this.selection.addEventListener("value", () => this.follow());
   }
@@ -28,6 +31,12 @@ class FollowingMenu extends Menu {
     else this.selectedValue(values[0] ?? "");
   }
 
+  queryResult(data: unknown): this {
+    super.queryResult(data);
+    this.data = this.data.map((option: { value: unknown }, i: number) => (i === 0 ? { ...option, label: this.#all } : option));
+    return this;
+  }
+
   update(): this {
     super.update();
     if (isSelection(this.selection) && this.selection.single) this.follow();
@@ -35,8 +44,8 @@ class FollowingMenu extends Menu {
   }
 }
 
-export const followingMenu = (coordinator: { connect(c: MosaicClient): unknown }, options: MenuOptions): HTMLElement => {
-  const client = new FollowingMenu(options);
+export const followingMenu = (coordinator: { connect(c: MosaicClient): unknown }, options: MenuOptions, locale?: string): HTMLElement => {
+  const client = new FollowingMenu(options, locale?.startsWith("ja") ? "すべて" : "All");
   coordinator.connect(client);
   return client.element;
 };

@@ -44,4 +44,15 @@ describe("followingMenu", () => {
     expect(as.value).toBe("b");
     expect(select.value).toBe("b");
   });
+  it("names the option for every row in the page's language", () => {
+    const labelsIn = (locale?: string) => {
+      const clients: { queryResult(rows: unknown[]): { update(): unknown } }[] = [];
+      const el = followingMenu({ connect: (c) => clients.push(c as never) }, { from: "shops", column: "k" }, locale);
+      clients.forEach((c) => c.queryResult([{ value: "a" }]).update());
+      return [...el.querySelectorAll("option")].map((o) => o.innerText);
+    };
+    expect(labelsIn("ja-JP")).toEqual(["すべて", "a"]);
+    expect(labelsIn("en")).toEqual(["All", "a"]);
+    expect(labelsIn()).toEqual(["All", "a"]);
+  });
 });
