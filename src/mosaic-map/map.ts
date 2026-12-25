@@ -192,12 +192,37 @@ export const mapOf = async (el: HTMLElement): Promise<{ map: MapLibreMap; entrie
   };
 };
 
+/** The width in pixels under which the legend of a map starts folded */
+const NARROW_MAP = 480;
+
+/** Folds a legend under a button with `label`: its sections show while it is open. */
+export const foldLegend = (legend: HTMLElement, label: string, open: boolean, onToggle: (open: boolean) => void): void => {
+  const body = document.createElement("div");
+  body.style.cssText = "flex-direction:column;gap:4px";
+  body.append(...legend.childNodes);
+  const button = Object.assign(document.createElement("button"), { type: "button" });
+  button.style.cssText = "all:unset;cursor:pointer;font-weight:600";
+  const show = (shown: boolean): void => {
+    body.style.display = shown ? "flex" : "none";
+    button.textContent = `${label} ${shown ? "▴" : "▾"}`;
+    button.setAttribute("aria-expanded", String(shown));
+  };
+  button.onclick = () => {
+    const next = body.style.display === "none";
+    show(next);
+    onToggle(next);
+  };
+  show(open);
+  legend.append(button, body);
+};
+
 /** The shared map: one MapLibre map, the legend of every layer, and the first fit to the rows. */
 class MapView {
   readonly element: HTMLDivElement;
   readonly layers: LayerClient[] = [];
   readonly ready: Promise<MapLibreMap>;
   private legend: HTMLElement | null = null;
+  private legendOpen = false;
   private fitted: boolean;
   /** Whether a search box is over the top left corner, where the legend then gives way to the bottom left */
   searched = false;
@@ -254,7 +279,10 @@ class MapView {
     this.legend?.remove();
     const entries = this.entries();
     this.legend = legendElement(entries, this.ctx.tone, { locale: this.ctx.locale, corner: this.searched ? "bottom-left" : "top-left" });
-    if (this.legend) this.element.appendChild(this.legend);
+    if (!this.legend) return;
+    // On a narrow map the legend would cover the map, so it starts folded and opens when its title is pressed.
+    if (this.element.clientWidth > 0 && this.element.clientWidth < NARROW_MAP) foldLegend(this.legend, this.ctx.locale?.startsWith("ja") ? "凡例" : "Legend", this.legendOpen, (open) => (this.legendOpen = open));
+    this.element.appendChild(this.legend);
   }
 
   /**
@@ -696,10 +724,12 @@ const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: 
   const ja = view.ctx.locale?.startsWith("ja") ?? false;
   const box = Object.assign(document.createElement("div"), { className: "queria-map-search" });
   box.style.cssText = "position:absolute;top:8px;left:8px;z-index:2;width:min(280px,calc(100% - 16px));font:13px sans-serif";
+  // The colors of the box follow the tone of the map, as the legend does.
+  const colors = view.ctx.tone === "dark" ? "background:#171717;color:#e5e5e5" : "background:#fff;color:#18181b";
   const input = Object.assign(document.createElement("input"), { type: "search", placeholder: ja ? "場所を検索" : "Search places" });
-  input.style.cssText = "width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #d4d4d8;border-radius:6px;background:#fff;color:#18181b";
+  input.style.cssText = `width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid ${view.ctx.tone === "dark" ? "#404040" : "#d4d4d8"};border-radius:6px;${colors}`;
   const list = Object.assign(document.createElement("ul"), { role: "listbox" });
-  list.style.cssText = "margin:4px 0 0;padding:0;list-style:none;background:#fff;color:#18181b;border-radius:6px;box-shadow:0 2px 6px rgb(0 0 0/.15);max-height:240px;overflow:auto";
+  list.style.cssText = `margin:4px 0 0;padding:0;list-style:none;${colors};border-radius:6px;box-shadow:0 2px 6px rgb(0 0 0/.15);max-height:240px;overflow:auto`;
   box.append(input, list);
   view.element.append(box);
   view.searched = true;
