@@ -181,7 +181,7 @@ Pages with a Content Security Policy, such as apps inside AI chats, must allow t
 
 - `script-src`: `https://cdn.jsdelivr.net` (when loaded from jsDelivr) and `'wasm-unsafe-eval'`
 - `worker-src`: `blob:`
-- `connect-src`: `https://api.queria.io`, `https://data.queria.io` (the declared datasets), `https://assets.queria.io` (DuckDB WASM and maps), `https://extensions.duckdb.org`, `https://cdn.jsdelivr.net`
+- `connect-src`: `https://api.queria.io`, `https://data.queria.io` (the declared datasets), `https://assets.queria.io` (maps), `https://extensions.duckdb.org`, `https://cdn.jsdelivr.net` (DuckDB WASM)
 - `style-src`: `https://cdn.jsdelivr.net` (maplibre-gl's CSS, for maps)
 - `img-src`: `data:` and `blob:` (for maps)
 
