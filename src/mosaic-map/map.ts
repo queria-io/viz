@@ -751,6 +751,9 @@ const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: 
               const li = Object.assign(document.createElement("li"), { role: "option", textContent: String(r.label ?? "") });
               li.style.cssText = "padding:6px 8px;cursor:pointer";
               li.onclick = () => {
+                // A search still waiting or running would open the list again over the place picked.
+                clearTimeout(timer);
+                asked++;
                 list.replaceChildren();
                 input.value = String(r.label ?? "");
                 pick(Number(r.latitude), Number(r.longitude));
