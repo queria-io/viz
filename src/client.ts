@@ -25,7 +25,7 @@ export type ConnectOptions = {
   datasets: Declared;
   /** Base URL of the Queria API. */
   apiUrl?: string;
-  /** Base URL of the DuckDB WASM bundles. jsDelivr is used when they cannot be loaded. */
+  /** Base URL of a copy of the DuckDB WASM bundles. By default, and when the copy cannot be loaded, they come from jsDelivr. */
   wasmUrl?: string;
   /**
    * A data token (qd_...) for datasets that are not public, or a function that returns one. A function is
@@ -58,8 +58,6 @@ export type Connection = {
 };
 
 const API = "https://api.queria.io";
-// Must match the @duckdb/duckdb-wasm version in package.json "dependencies".
-const WASM = "https://assets.queria.io/duckdb-wasm/1.33.1-dev114.0";
 
 const ALIAS = /^[a-z_][a-z0-9_]*$/;
 const QUALIFIED = /^[a-z0-9_-]+\/[a-z_][a-z0-9_]*$/i;
@@ -224,16 +222,16 @@ export const hints = (message: string, used: readonly Dataset[], undeclared: rea
     : []),
 ];
 
-/** One DuckDB per WASM URL, shared by every connection on the page. Aliases are global within it. */
+/** One DuckDB per WASM URL (undefined for the default), shared by every connection on the page. Aliases are global within it. */
 type Engine = {
   db: () => Promise<AsyncDuckDB>;
   /** Terminate DuckDB if it was started. Never starts it. */
   stop: () => Promise<void>;
   attached: Map<string, { qualified: string; done: Promise<void> }>;
 };
-const engines = new Map<string, Engine>();
+const engines = new Map<string | undefined, Engine>();
 
-const engine = (wasm: string): Engine => {
+const engine = (wasm: string | undefined): Engine => {
   const found = engines.get(wasm);
   if (found) return found;
   let db: Promise<AsyncDuckDB> | null = null;
@@ -275,7 +273,7 @@ export const closeAll = async (): Promise<void> => {
  * Connect to Queria datasets. Declare every dataset the SQL reads by its fully qualified name;
  * the SQL refers to it by alias, such as e_stat.census.population. Short names are never resolved.
  */
-export const connect = ({ datasets, apiUrl = API, wasmUrl = WASM, token }: ConnectOptions): Connection => {
+export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptions): Connection => {
   const declared = aliases(datasets);
   const auth = async (): Promise<string | null> => (token === undefined ? null : typeof token === "string" ? token : await token());
   const rows = new Map<string, Promise<Dataset>>();

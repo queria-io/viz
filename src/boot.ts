@@ -75,16 +75,22 @@ const instantiate = async (bundles: DuckDBBundles): Promise<AsyncDuckDB> => {
   }
 };
 
-/** Start DuckDB from the given WASM URL, and from jsDelivr when that fails. */
-export const boot = async (wasm: string): Promise<AsyncDuckDB> => {
+const fromJsDelivr = async (): Promise<AsyncDuckDB> => {
+  const { getJsDelivrBundles } = await import("@duckdb/duckdb-wasm");
+  return instantiate(getJsDelivrBundles());
+};
+
+/** Start DuckDB from jsDelivr, or from the given WASM URL first when there is one. */
+export const boot = async (wasm?: string): Promise<AsyncDuckDB> => {
   assertWasmAllowed();
-  const db = await instantiate(bundlesAt(wasm)).catch(async (e: unknown) => {
-    const { getJsDelivrBundles } = await import("@duckdb/duckdb-wasm");
-    return instantiate(getJsDelivrBundles()).catch((e2: unknown) => {
-      // The first error is about Queria's copy, which is what a page allows in its Content Security Policy.
-      throw new AggregateError([e, e2], `DuckDB WASM could not be started: ${e instanceof Error ? e.message : String(e)}`);
-    });
-  });
+  const db = await (wasm === undefined
+    ? fromJsDelivr()
+    : instantiate(bundlesAt(wasm)).catch((e: unknown) =>
+        fromJsDelivr().catch((e2: unknown) => {
+          // The first error is about the copy the page asked for, which is what it allows in its Content Security Policy.
+          throw new AggregateError([e, e2], `DuckDB WASM could not be started: ${e instanceof Error ? e.message : String(e)}`);
+        }),
+      ));
   try {
     // Read Parquet by range instead of downloading whole files. Arrow returns DECIMAL as an unscaled
     // integer, so let DuckDB convert it to DOUBLE.
