@@ -122,7 +122,7 @@ const toNumber = (v: unknown): number | null => {
 };
 
 /** A value as text: dates without a time as the date only, objects as JSON. */
-const textOf = (v: unknown): string => {
+export const textOf = (v: unknown): string => {
   if (v === null || v === undefined) return "";
   if (v instanceof Date) {
     const iso = v.toISOString();
