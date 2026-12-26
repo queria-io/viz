@@ -1,9 +1,14 @@
 /** Quote a string as an SQL literal. */
 export const lit = (s: string): string => `'${s.replaceAll("'", "''")}'`;
 
-/** Blank out string literals, quoted identifiers and comments, scanning left to right. */
+/**
+ * Blank out string literals and comments, scanning left to right. A quoted identifier that is a plain name loses its
+ * quotes, and any other ("a.b", "人口") becomes "_".
+ */
 export const stripLiterals = (sql: string): string =>
-  sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m.startsWith("'") ? "''" : " "));
+  sql.replace(/'(?:[^']|'')*'|"((?:[^"]|"")*)"|--[^\n]*|\/\*[\s\S]*?\*\//g, (m, quoted?: string) =>
+    quoted !== undefined ? (/^[a-z_][a-z0-9_]*$/i.test(quoted) ? quoted : "_") : m.startsWith("'") ? "''" : " ",
+  );
 
 /**
  * Dataset names referenced in SQL. Tables are written as <dataset>.<schema>.<table>,
