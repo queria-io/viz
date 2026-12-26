@@ -40,8 +40,8 @@ it("tells which queries are answered without starting the fallback", async () =>
 describe("versions", () => {
   it("reads each dataset's version and tells whether the record is of the same versions", () => {
     const now = versionsOf([
-      { qualified_name: "queria/a", catalog_url: "https://x/a/metadata.db", versioned_catalog_url: "https://x/a/metadata.db?v=v2" },
-      { qualified_name: "queria/b", catalog_url: "https://x/b/metadata.db" },
+      { qualified_name: "queria/a", catalog_url: "https://x/a/rest", versioned_catalog_url: "https://x/a/rest/v2" },
+      { qualified_name: "queria/b", catalog_url: "https://x/b/rest" },
     ]);
     expect(now).toEqual({ "queria/a": "v2" });
     expect(sameVersions({ "queria/a": "v2" }, now)).toBe(true);
