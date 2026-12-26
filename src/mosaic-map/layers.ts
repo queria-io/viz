@@ -62,7 +62,7 @@ export const mapStyleUrl = (tone: Tone, key?: string, { basemap = "standard", la
 /** Fetch a style of maps.queria.io. When its layers cannot be had (a wrong name, no key), says why and gives the base map alone. */
 export const loadStyle = async (url: (layers?: readonly string[]) => string, layers: readonly string[] = [], onError?: (error: unknown) => void): Promise<StyleSpecification> => {
   const get = async (names: readonly string[]) => {
-    const response = await fetch(url(names));
+    const response = await fetchFrom(url(names));
     if (response.ok) return (await response.json()) as StyleSpecification;
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
     throw new Error(`Could not load the ${names.length > 0 ? `map layers ${names.join(", ")}` : "base map"}: ${body?.error?.message ?? response.status}`);
