@@ -3,7 +3,7 @@ import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
 import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
 import { isTheme, type Theme, themeOf, type ThemeSetting } from "../render/themes.js";
-import { bytesOf, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, type Recorded } from "./connector.js";
+import { bytesOf, hasMerged, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, type Recorded } from "./connector.js";
 import type { ComputeData, ComputeFn } from "./compute.js";
 import type { SearchFn } from "../mosaic-map/map.js";
 import { linkDoc } from "./link.js";
@@ -441,6 +441,8 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
     mapKey: options.mapKey,
     functions: options.functions,
     onError: options.onError,
+    // Records made before queries were kept apart have merged ones.
+    consolidate: replay && options.recorded ? hasMerged(options.recorded.answers) : !options.record,
     canQuery: replay ? (sql) => replay.has(sql) : undefined,
     // Recorded answers are of the first view: once computed data change, the queries go to DuckDB.
     onCompute: () => {
