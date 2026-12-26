@@ -52,7 +52,7 @@ export const MAP_STYLES = {
 export const BASEMAPS = ["minimal", "standard", "photo"] as const;
 export type Basemap = (typeof BASEMAPS)[number];
 
-/** The style of a base map in a tone, with layers of maps.queria.io on it and the API key its loads count against. Without a key, the trial limit per IP address applies. */
+/** The style of a base map in a tone, with layers of maps.queria.io on it and the API key its loads count against. Without a key, only a base map without layers can be had. */
 export const mapStyleUrl = (tone: Tone, key?: string, { basemap = "standard", layers = [] }: { basemap?: Basemap; layers?: readonly string[] } = {}): string => {
   const style = { minimal: `minimal-${tone}`, standard: tone, photo: "minimal-photo" }[basemap];
   const query = new URLSearchParams({ ...(layers.length > 0 && { layers: layers.join(",") }), ...(key && { key }) }).toString();

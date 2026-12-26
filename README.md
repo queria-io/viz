@@ -103,7 +103,7 @@ Load the elements from jsDelivr. MapLibre and DuckDB WASM are loaded from the sa
 <queria-doc datasets="queria/e_stat" src="doc.json"></queria-doc>
 ```
 
-`src` loads the document from a URL; `doc` takes it as JSON instead. `cooperative-gestures` keeps the wheel and one finger for scrolling the page over its maps, for maps inside a feed or a chat. Maps load their style from [maps.queria.io](https://maps.queria.io/v1/styles/light.json): `map-key` (`mapKey` in `renderDoc`) is the API key it counts the loads against; without one, the trial limit per IP address applies. In a module script, import the functions from `https://cdn.jsdelivr.net/npm/@queria-io/viz@0.32/+esm`.
+`src` loads the document from a URL; `doc` takes it as JSON instead. `cooperative-gestures` keeps the wheel and one finger for scrolling the page over its maps, for maps inside a feed or a chat. Maps load their style from [maps.queria.io](https://maps.queria.io/v1/styles/light.json): `map-key` (`mapKey` in `renderDoc`) is the API key it counts the loads against; without one, only the base maps load, and `layers` are left out. In a module script, import the functions from `https://cdn.jsdelivr.net/npm/@queria-io/viz@0.32/+esm`.
 
 ## HTML with a bundler
 
