@@ -18,6 +18,7 @@ import { queriaMap, type MapContext, type MapOptions, type SearchFn } from "../m
 import { queriaTable, type TableOptions } from "./table.js";
 import { queriaKpi, queriaValue, type KpiOptions } from "./kpi.js";
 import type { ValueOptions } from "./value.js";
+import { steadyLines } from "./lines.js";
 import { linkPlot, type FocusPlot } from "./focus.js";
 import { dropReplaced } from "./include.js";
 import type { PlotLink } from "./link.js";
@@ -66,6 +67,11 @@ export type DrawOptions = {
    * those queries have none for them, and a miss would start DuckDB only to answer it.
    */
   canQuery?: (sql: string) => boolean;
+  /**
+   * Whether queries sent at the same moment are merged into one, as by default. Which ones are merged changes with the
+   * timing of each draw, so the SQL that is recorded or answered from a record must not be.
+   */
+  consolidate?: boolean;
 };
 
 /** Whether a spec, at any depth of hconcat and vconcat, needs a query of Queria's own before it is drawn */
@@ -101,6 +107,7 @@ export type DocApp = {
 export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<Record<string, unknown>>, options: DrawOptions): DocApp => {
   // The views are drawn at once, and their queries wait until the data are made: the data can take long (attaching
   // the datasets, an isochrone by car), and the maps and the inputs need none of it to show.
+  steadyLines();
   const setup = new Coordinator(options.connector, { logger: null });
   let ready: Promise<void> = Promise.resolve();
   function query(req: ArrowQueryRequest, o?: ConnectorQueryOptions): Promise<ArrowIPCBytes>;
@@ -110,7 +117,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     return req.type === "exec" ? options.connector.query(req, o) : options.connector.query(req, o);
   }
   const gated: Connector = { query };
-  const coordinator = new Coordinator(gated, { logger: null, preagg: { schema: options.schema } });
+  const coordinator = new Coordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
   const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
   const api = createAPIContext({
