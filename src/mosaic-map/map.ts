@@ -10,6 +10,7 @@ import type { Palette } from "./palette.js";
 import { arrowGeometry } from "./arrow.js";
 import { DeckPoints, gridRows, meshOf, type ArrowTable, type DotLayer } from "./points.js";
 import { wholeState } from "../mosaic/whole.js";
+import { sqlValue } from "../sql.js";
 
 type Value = string | number | boolean | null | Record<string, unknown> | unknown[];
 
@@ -546,13 +547,6 @@ class LayerClient extends MosaicClient {
 
 /** The column the arrows' geometry is drawn from */
 const ARROW = "__arrow";
-
-/** A string literal of SQL */
-const lit = (s: string): string => `'${s.replaceAll("'", "''")}'`;
-
-/** A Param's value written in SQL */
-const sqlValue = (v: unknown): string =>
-  v === null || v === undefined ? "NULL" : typeof v === "number" || typeof v === "bigint" ? String(v) : typeof v === "boolean" ? String(v).toUpperCase() : lit(String(v));
 
 const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 

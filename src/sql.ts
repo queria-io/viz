@@ -17,3 +17,19 @@ export const datasetsIn = (sql: string): string[] => [
     ),
   ),
 ];
+
+/** A JavaScript value written in SQL. A number or a date SQL cannot write (NaN, an invalid date) is NULL. */
+export const sqlValue = (v: unknown): string =>
+  v === null || v === undefined
+    ? "NULL"
+    : typeof v === "number"
+      ? Number.isFinite(v) ? String(v) : "NULL"
+      : typeof v === "bigint"
+        ? String(v)
+        : typeof v === "boolean"
+          ? String(v).toUpperCase()
+          : v instanceof Date
+            ? Number.isNaN(v.getTime()) ? "NULL" : lit(v.toISOString())
+            : typeof v === "object"
+              ? lit(JSON.stringify(v))
+              : lit(String(v));
