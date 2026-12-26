@@ -20,7 +20,7 @@ export const Doc = ({ doc, recorded, ...options }: { doc: DocValue; recorded?: R
       alive = false;
     };
   }, [conn]);
-  const key = JSON.stringify(doc);
+  const key = JSON.stringify([doc, options.defaultTheme]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -34,7 +34,7 @@ export const Doc = ({ doc, recorded, ...options }: { doc: DocValue; recorded?: R
       alive = false;
       finalize?.();
     };
-    // The document is compared by its JSON, so an equal object made on each render draws once.
+    // The document and the default theme are compared by their JSON, so equal objects made on each render draw once.
   }, [conn, key, recorded, options.theme, options.locale, options.record, options.cooperativeGestures, options.mapKey]);
   return (
     <div>
