@@ -1,7 +1,7 @@
 // Many points on a map. deck.gl draws "dot" marks from the Arrow columns as typed arrays, and "grid" marks count the
 // points in the squares of Japan's grid square codes (地域メッシュ) in DuckDB. deck.gl is loaded on first use.
 import type { IControl, Map as MapLibreMap } from "maplibre-gl";
-import { colorScale, loadMaplibre, type AddedMapLayer, type MapLayer } from "./layers.js";
+import { colorScale, loadMaplibre, textOf, type AddedMapLayer, type MapLayer } from "./layers.js";
 import type { Tone } from "./tone.js";
 import { mapTooltip } from "./tooltip.js";
 import { type MapColors, mapColors, PALETTES } from "./palette.js";
@@ -140,7 +140,12 @@ export class DeckPoints {
     const plain = rgba(fixed, layer.opacity ?? 0.9);
     for (let i = 0; i < n; i++) fill.set(layer.color ? (colorOf.get(values[i]) ?? plain) : plain, i * 4);
     const shown = [layer.label, ...(layer.popup ?? [])].filter((c): c is string => typeof c === "string").map((c) => [c, table.getChild(c)] as const);
-    const textOf = (i: number): string => shown.map(([c, col]) => (c === layer.label ? String(col?.at(i) ?? "") : `${c}: ${String(col?.at(i) ?? "")}`)).join("\n");
+    // An empty cell has no line.
+    const linesOf = (i: number): string =>
+      shown.flatMap(([c, col]) => {
+        const text = textOf(col?.at(i));
+        return text === "" ? [] : [c === layer.label ? text : `${c}: ${text}`];
+      }).join("\n");
     this.positions = positions;
     s.layers.set(
       this.id,
@@ -159,7 +164,7 @@ export class DeckPoints {
     this.forget?.();
     this.forget = shown.length === 0 ? undefined : mapTooltip(this.map, Popup, tone).add((point) => {
       const i = this.pickIndex(point);
-      return i === null ? [] : [textOf(i)].filter(Boolean);
+      return i === null ? [] : [linesOf(i)].filter(Boolean);
     });
     const legend = scaled.legend && { ...scaled.legend, column: layer.color ?? "" };
     const entry: AddedMapLayer = { id: this.id, name: layer.name, kind: "point", color: fixed, legend: layer.legend === false ? null : legend, error: null };

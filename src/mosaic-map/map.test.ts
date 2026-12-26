@@ -1,5 +1,6 @@
+import { Param } from "@uwdata/mosaic-core";
 import { describe, expect, it, test } from "vitest";
-import { type MapMark, rowsTable, defaultBasemap, shapeOf } from "./map.js";
+import { type MapMark, rowsTable, defaultBasemap, shapeOf, writeParams } from "./map.js";
 
 describe("rowsTable", () => {
   test("reads rows like a query's result", () => {
@@ -22,4 +23,14 @@ it("outlines a geometry given as text or an object, and nothing without one", ()
   const point = { type: "Point", coordinates: [139, 35] };
   expect([JSON.stringify(point), point].map((g) => shapeOf(g).features[0]?.geometry)).toEqual([point, point]);
   expect(shapeOf(null).features).toEqual([]);
+});
+
+it.each([
+  [new Date("2026-01-02"), "d >= '2026-01-02T00:00:00.000Z'"],
+  [Number.NaN, "d >= NULL"],
+  [Number.POSITIVE_INFINITY, "d >= NULL"],
+  [2026, "d >= 2026"],
+  ["a'b", "d >= 'a''b'"],
+])("writes the Param %s as SQL that DuckDB reads", (value, sql) => {
+  expect(writeParams("d >= $since", new Map([["since", Param.value<unknown>(value)]]), new Set(), () => undefined)).toBe(sql);
 });

@@ -79,7 +79,7 @@ export type RenderDocOptions = {
   reserve?: (block: DocBlock) => number;
   /** Zoom maps with Ctrl and the wheel only, so the page scrolls past them. */
   cooperativeGestures?: boolean;
-  /** The API key that maps.queria.io counts the maps' loads against. Without one, the trial limit per IP address applies. */
+  /** The API key that maps.queria.io counts the maps' loads against. Without one, only the base maps load, and their `layers` are left out. */
   mapKey?: string;
   /** The functions data of type "compute" and the maps' search boxes call, by name */
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;

@@ -52,7 +52,7 @@ export const MAP_STYLES = {
 export const BASEMAPS = ["minimal", "standard", "photo"] as const;
 export type Basemap = (typeof BASEMAPS)[number];
 
-/** The style of a base map in a tone, with layers of maps.queria.io on it and the API key its loads count against. Without a key, the trial limit per IP address applies. */
+/** The style of a base map in a tone, with layers of maps.queria.io on it and the API key its loads count against. Without a key, only a base map without layers can be had. */
 export const mapStyleUrl = (tone: Tone, key?: string, { basemap = "standard", layers = [] }: { basemap?: Basemap; layers?: readonly string[] } = {}): string => {
   const style = { minimal: `minimal-${tone}`, standard: tone, photo: "minimal-photo" }[basemap];
   const query = new URLSearchParams({ ...(layers.length > 0 && { layers: layers.join(",") }), ...(key && { key }) }).toString();
@@ -62,7 +62,7 @@ export const mapStyleUrl = (tone: Tone, key?: string, { basemap = "standard", la
 /** Fetch a style of maps.queria.io. When its layers cannot be had (a wrong name, no key), says why and gives the base map alone. */
 export const loadStyle = async (url: (layers?: readonly string[]) => string, layers: readonly string[] = [], onError?: (error: unknown) => void): Promise<StyleSpecification> => {
   const get = async (names: readonly string[]) => {
-    const response = await fetch(url(names));
+    const response = await fetchFrom(url(names));
     if (response.ok) return (await response.json()) as StyleSpecification;
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
     throw new Error(`Could not load the ${names.length > 0 ? `map layers ${names.join(", ")}` : "base map"}: ${body?.error?.message ?? response.status}`);
@@ -122,7 +122,7 @@ const toNumber = (v: unknown): number | null => {
 };
 
 /** A value as text: dates without a time as the date only, objects as JSON. */
-const textOf = (v: unknown): string => {
+export const textOf = (v: unknown): string => {
   if (v === null || v === undefined) return "";
   if (v instanceof Date) {
     const iso = v.toISOString();

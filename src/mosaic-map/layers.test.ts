@@ -206,4 +206,9 @@ describe("loadStyle", () => {
   it("fails when there is no base map", async () => {
     await expect(loadStyle(() => "503")).rejects.toThrow("Could not load the base map");
   });
+
+  it("names the host to allow when the page's Content Security Policy blocks it", async () => {
+    vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
+    await expect(loadStyle(() => mapStyleUrl("light"))).rejects.toThrow("allow https://maps.queria.io in connect-src");
+  });
 });

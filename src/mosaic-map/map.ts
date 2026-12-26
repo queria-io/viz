@@ -10,6 +10,7 @@ import type { Palette } from "./palette.js";
 import { arrowGeometry } from "./arrow.js";
 import { DeckPoints, gridRows, meshOf, type ArrowTable, type DotLayer } from "./points.js";
 import { wholeState } from "../mosaic/whole.js";
+import { sqlValue } from "../sql.js";
 
 type Value = string | number | boolean | null | Record<string, unknown> | unknown[];
 
@@ -102,6 +103,8 @@ export type MapContext = {
   mapKey?: string;
   /** Maps made so far, removed when the document is finalized */
   maps?: MapLibreMap[];
+  /** The document is finalized: a map whose style is still loading is not made, as nothing would remove it. */
+  finalized?: boolean;
   /** Work still running: maps loading before their layers connect, and layers drawing. settled() waits for it. */
   pending?: Set<Promise<unknown>>;
   /** The functions a search box calls, by name */
@@ -245,6 +248,7 @@ class MapView {
     linkCss(maplibregl.getVersion());
     const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4, basemap = defaultBasemap(this.options.entries), layers } = this.options;
     const style = await loadStyle((names) => mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers: names }), layers, this.ctx.onError);
+    if (this.ctx.finalized) return new Promise(() => undefined);
     const map = new maplibregl.Map({
       container: this.element,
       style,
@@ -547,13 +551,6 @@ class LayerClient extends MosaicClient {
 /** The column the arrows' geometry is drawn from */
 const ARROW = "__arrow";
 
-/** A string literal of SQL */
-const lit = (s: string): string => `'${s.replaceAll("'", "''")}'`;
-
-/** A Param's value written in SQL */
-const sqlValue = (v: unknown): string =>
-  v === null || v === undefined ? "NULL" : typeof v === "number" || typeof v === "bigint" ? String(v) : typeof v === "boolean" ? String(v).toUpperCase() : lit(String(v));
-
 const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
 /** Categories in order of first appearance, or every number, sorted: the scale reads their median. */
@@ -754,6 +751,9 @@ const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: 
               const li = Object.assign(document.createElement("li"), { role: "option", textContent: String(r.label ?? "") });
               li.style.cssText = "padding:6px 8px;cursor:pointer";
               li.onclick = () => {
+                // A search still waiting or running would open the list again over the place picked.
+                clearTimeout(timer);
+                asked++;
                 list.replaceChildren();
                 input.value = String(r.label ?? "");
                 pick(Number(r.latitude), Number(r.longitude));
