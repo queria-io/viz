@@ -103,6 +103,8 @@ export type MapContext = {
   mapKey?: string;
   /** Maps made so far, removed when the document is finalized */
   maps?: MapLibreMap[];
+  /** The document is finalized: a map whose style is still loading is not made, as nothing would remove it. */
+  finalized?: boolean;
   /** Work still running: maps loading before their layers connect, and layers drawing. settled() waits for it. */
   pending?: Set<Promise<unknown>>;
   /** The functions a search box calls, by name */
@@ -246,6 +248,7 @@ class MapView {
     linkCss(maplibregl.getVersion());
     const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4, basemap = defaultBasemap(this.options.entries), layers } = this.options;
     const style = await loadStyle((names) => mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers: names }), layers, this.ctx.onError);
+    if (this.ctx.finalized) return new Promise(() => undefined);
     const map = new maplibregl.Map({
       container: this.element,
       style,

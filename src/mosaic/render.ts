@@ -296,6 +296,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     finalize: () => {
       finalized = true;
       coordinator.clear();
+      ctx.finalized = true;
       ctx.maps?.forEach((m) => m.remove());
       drawnInto.forEach((el) => el.replaceChildren());
     },
