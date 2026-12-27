@@ -71,6 +71,41 @@ describe("colorScale", () => {
     expect(legend).toEqual({ column: "v", min: 1, max: 2, colors: RAMP });
     expect(colors[1]).toBe(RAMP[4]);
   });
+  it("cuts numbers at the author's values, with a color for each part and for rows without a value", () => {
+    const { colors, legend } = colorScale([499, 500, 1140, null].map((v) => ({ v })), "v", undefined, {
+      scale: "threshold", colorDomain: [500, 1140], colorRange: ["#000001", "#000002", "#000003"], colorUnknown: "#9ca3af", locale: "ja",
+    });
+    expect(colors).toEqual(["#000001", "#000002", "#000003", "#9ca3af"]);
+    expect(legend).toEqual({
+      column: "v",
+      items: [{ label: "500 未満", color: "#000001" }, { label: "500〜1,140", color: "#000002" }, { label: "1,140 以上", color: "#000003" }],
+      unknown: { label: "値なし", color: "#9ca3af" },
+    });
+    expect(colorScale([{ v: 1 }], "v", undefined, { scale: "threshold", colorDomain: [0, 5], locale: "en" }).legend).toMatchObject({ items: [{ label: "< 0", color: RAMP[0] }, { label: "0 – 5", color: RAMP[2] }, { label: "≥ 5", color: RAMP[4] }] });
+  });
+  it("runs numbers over the author's ends and colors, and marks the ends that values pass", () => {
+    const range = ["#000000", "#646464"];
+    const two = colorScale([{ v: 0 }, { v: 50 }, { v: 200 }], "v", undefined, { colorDomain: [0, 100], colorRange: range });
+    expect(two.colors).toEqual(["#000000", "#323232", "#646464"]);
+    expect(two.legend).toEqual({ column: "v", min: 0, max: 100, colors: range, clamped: { min: false, max: true } });
+    const three = colorScale([{ v: 10 }], "v", undefined, { colorDomain: [0, 10, 100], colorRange: range });
+    expect(three.colors).toEqual(["#323232"]);
+    expect(three.legend).toMatchObject({ min: 0, mid: 10, max: 100 });
+  });
+  it("gives categories the author's colors, and gathers the values the author left out", () => {
+    const options = { colorDomain: ["a", "b"], colorRange: ["#000001", "#000002"], locale: "en" };
+    const { colors, legend } = colorScale([{ v: "b" }, { v: "z" }, { v: "a" }], "v", undefined, options);
+    expect(colors).toEqual(["#000002", OTHER, "#000001"]);
+    expect(legend).toEqual({ column: "v", items: [{ label: "a", color: "#000001" }, { label: "b", color: "#000002" }, { label: "Other", color: OTHER }] });
+    expect(colorScale([{ v: "b" }], "v", undefined, options).legend).toMatchObject({ items: [{ label: "a" }, { label: "b" }] });
+  });
+  it("shows no color for missing values when every row has one", () => {
+    expect(colorScale([{ v: 1 }, { v: 2 }], "v", undefined, { colorUnknown: "#9ca3af" }).legend).not.toHaveProperty("unknown");
+  });
+  it("runs numbers with a sign over the author's colors", () => {
+    const range = ["#aa0000", "#ffffff", "#0000aa"];
+    expect(colorScale([{ v: -1 }, { v: 0 }, { v: 1 }], "v", undefined, { scale: "diverging", colorRange: range }).colors).toEqual(range);
+  });
   it("uses one color without a column", () => {
     const { colors, legend } = colorScale([{}, {}], undefined);
     expect(new Set(colors).size).toBe(1);
@@ -83,6 +118,16 @@ describe("pointFeatures", () => {
     const data = pointFeatures([{ x: 139.7, y: 35.6, n: "a" }, { x: null, y: 35 }, { x: "", y: 35 }, { x: 35, y: 139 }], { latitude: "y", longitude: "x", label: "n" });
     expect(data.features).toHaveLength(1);
     expect(data).toMatchObject({ features: [{ geometry: { coordinates: [139.7, 35.6] }, properties: { hover: "a" } }] });
+  });
+});
+
+describe("the author's colors", () => {
+  it("colors a layer without a color column with the last one", () => {
+    const layer = { latitude: "y", longitude: "x", colorRange: ["#0a62d0"] };
+    expect(pointFeatures([{ x: 139, y: 35 }], layer).features[0].properties?.color).toBe("#0a62d0");
+  });
+  it("says which color it cannot read", () => {
+    expect(() => pointFeatures([{ x: 139, y: 35 }], { latitude: "y", longitude: "x", colorRange: ["steelblue"] })).toThrow('"steelblue"');
   });
 });
 
