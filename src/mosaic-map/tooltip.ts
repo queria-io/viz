@@ -1,6 +1,7 @@
 // The tooltip of a map: one for all its layers, in the look shared with charts. It follows the pointer.
 // A finger does not hover: a tap shows it at that place, until a second tap there, one beside the layers, or Escape.
 import type { LngLat, Map as MaplibreMap, MapMouseEvent, Point, Popup } from "maplibre-gl";
+import { isDrawingAt } from "./draw.js";
 import { type Tone } from "./tone.js";
 import { placeTooltip, type Side, tooltipBody, tooltipCss, tooltipLines, watchTouch } from "../render/tooltip.js";
 
@@ -60,13 +61,14 @@ export const mapTooltip = (map: MaplibreMap, MapPopup: typeof Popup, tone: Tone 
   const touched = watchTouch(map.getContainer());
   // A tap also sends a mousemove, just before its click.
   map.on("mousemove", (e: MapMouseEvent) => {
+    if (isDrawingAt(map)) return hide();
     if (tapped === null) draw(e.lngLat, textAt(e.point));
   });
   map.on("mouseout", () => {
     if (tapped === null) hide();
   });
   map.on("click", (e: MapMouseEvent) => {
-    if (!touched()) return;
+    if (!touched() || isDrawingAt(map)) return;
     const text = textAt(e.point);
     if (text === undefined || text === tapped) {
       hide();

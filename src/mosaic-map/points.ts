@@ -1,6 +1,7 @@
 // Many points on a map. deck.gl draws "dot" marks from the Arrow columns as typed arrays, and "grid" marks count the
 // points in the squares of Japan's grid square codes (地域メッシュ) in DuckDB. deck.gl is loaded on first use.
 import type { IControl, Map as MapLibreMap } from "maplibre-gl";
+import { drawnOver } from "./draw.js";
 import { colorOptions, colorScale, loadMaplibre, textOf, type AddedMapLayer, type MapLayer } from "./layers.js";
 import type { Tone } from "./tone.js";
 import { mapTooltip } from "./tooltip.js";
@@ -152,6 +153,7 @@ export class DeckPoints {
       this.id,
       new ScatterplotLayer({
         id: this.id,
+        beforeId: drawnOver(this.map),
         data: { length: n, attributes: { getPosition: { value: positions, size: 2 }, getFillColor: { value: fill, size: 4, normalized: true } } },
         radiusUnits: "pixels",
         getRadius: 3,
