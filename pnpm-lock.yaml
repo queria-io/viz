@@ -35,6 +35,12 @@ importers:
       '@uwdata/vgplot':
         specifier: 0.35.1
         version: 0.35.1
+      terra-draw:
+        specifier: 1.42.1
+        version: 1.42.1
+      terra-draw-maplibre-gl-adapter:
+        specifier: 1.5.0
+        version: 1.5.0(maplibre-gl@5.24.1)(terra-draw@1.42.1)
     devDependencies:
       '@deck.gl/core':
         specifier: 9.4.2
@@ -1400,6 +1406,15 @@ packages:
   table-layout@4.1.1:
     resolution: {integrity: sha512-iK5/YhZxq5GO5z8wb0bY1317uDF3Zjpha0QFFLA8/trAoiLbQD0HUbMesEaxyzUgDxi2QlcbM8IvqOlEjgoXBA==}
     engines: {node: '>=12.17'}
+
+  terra-draw-maplibre-gl-adapter@1.5.0:
+    resolution: {integrity: sha512-wUv7WDIKln+cWkJOJZ68cOLwFhcBXlSN3GF56Dx8GLnmTTnQEZbIyzWRHjsxhn+TOXvxBOlCDl5JmCghIW3L4g==}
+    peerDependencies:
+      maplibre-gl: '>=4'
+      terra-draw: ^1.0.0
+
+  terra-draw@1.42.1:
+    resolution: {integrity: sha512-FmmkWeNBOHBR4msXx49IFz0e533urma5Gc7359Pg1LognPZM5xCKHTbz3aaJcmVGNn6qu4FvdlHwBGIuhZtYZg==}
 
   tinybench@2.9.0:
     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
@@ -2941,6 +2956,13 @@ snapshots:
     dependencies:
       array-back: 6.2.3
       wordwrapjs: 5.1.1
+
+  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@5.24.1)(terra-draw@1.42.1):
+    dependencies:
+      maplibre-gl: 5.24.1
+      terra-draw: 1.42.1
+
+  terra-draw@1.42.1: {}
 
   tinybench@2.9.0: {}
 
