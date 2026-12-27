@@ -22,13 +22,14 @@ import { steadyLines } from "./lines.js";
 import { linkPlot, type FocusPlot } from "./focus.js";
 import { dropReplaced } from "./include.js";
 import type { PlotLink } from "./link.js";
+import { type Edge, followThrough, type Through } from "./relations.js";
 import { keepLinks } from "./href.js";
 import { followingMenu } from "./menu.js";
 import { queriaSearch } from "./search.js";
 import { queriaRange, type RangeOptions } from "./range.js";
 import { keptSlider } from "./slider.js";
 import { argParams, argValues, declaredValue, isCompute, paramValue, tableStatements, type ComputeData, type ComputeFn, type ComputeTable } from "./compute.js";
-import { readersOf, usedData, withLook } from "./theme.js";
+import { fromNames, readersOf, usedData, withLook } from "./theme.js";
 import { setValues, splitValues } from "./selection-value.js";
 import { fitPlots, showError } from "./fit.js";
 import { placePlotLegends } from "./legend.js";
@@ -58,6 +59,9 @@ export type DrawOptions = {
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
   /** Puts the whole behind the marks of a spec that a click filters */
   behind?: Wholes["behind"];
+  /** The relations of the document's data, and the Selections that filter other data by them */
+  edges?: readonly Edge[];
+  through?: readonly Through[];
   /** Called before computed data first change, when the recorded answers stop matching */
   onCompute?: () => void;
   /** Called when a plot cannot draw its rows, or the data cannot be made */
@@ -193,7 +197,10 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   let first = true;
   const drawOnce = async (targets: readonly Target[]): Promise<void> => {
     const specs = targets.map((t) => withLook(t.spec, { ...look, title: t.title }));
-    const fresh = Object.entries(usedData(data, specs)).filter(([name]) => !made.has(name));
+    const from = fromNames(specs);
+    // A selection made on another data reads the data between them, which may have no view.
+    const passed = (options.through ?? []).filter((t) => from.has(t.to)).flatMap((t) => t.reads.map((name) => ({ from: name })));
+    const fresh = Object.entries(usedData(data, [...specs, ...passed])).filter(([name]) => !made.has(name));
     const computed = fresh.filter((e): e is [string, ComputeData] => isCompute(e[1]));
     const tables = Object.fromEntries(fresh.filter(([, d]) => !isCompute(d)).map(([name, d]) => [name, { replace: true, ...d }]));
     computed.forEach(([name, d]) => functionOf(name, d));
@@ -239,6 +246,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       [...element.children].forEach(keepLinks);
       if (first) dropReplaced(active, declared);
       if (first) setValues(active, values);
+      if (first) followThrough(active, options.edges ?? [], options.through ?? []);
       first = false;
       const children = [...element.children] as HTMLElement[];
       group.forEach(({ link }, i) => {

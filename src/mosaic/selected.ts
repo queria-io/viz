@@ -2,6 +2,7 @@
 // while the page scrolls, so a view that changes off the screen does not go unnoticed.
 import { isSelection, type Param, type Selection, type SelectionClause } from "@uwdata/mosaic-core";
 import { includedBy } from "./include.js";
+import { Passed } from "./relations.js";
 
 /** What selects can say what it selected, such as the name of an area selected by its code */
 export type Described = { describe?: () => string | undefined };
@@ -31,7 +32,7 @@ export const clauseText = (clause: SelectionClause): string => {
 /** The clauses the clicks have set, each once: a Selection holds those of the ones it includes too. */
 export const heldBy = (params: ReadonlyMap<string, Param<unknown> | Selection>): SelectionClause[] => {
   const all = [...params.values()].flatMap((p) => (isSelection(p) ? p.clauses : []));
-  return all.filter((c, i) => c.value !== null && c.value !== undefined && !isInput(c.source) && all.findIndex((d) => d.source === c.source) === i);
+  return all.filter((c, i) => c.value !== null && c.value !== undefined && !isInput(c.source) && !(c.source instanceof Passed) && all.findIndex((d) => d.source === c.source) === i);
 };
 
 /** The names in `filterBy`, at any depth of a spec */
