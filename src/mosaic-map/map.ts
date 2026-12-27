@@ -42,8 +42,14 @@ export type MapMark = {
   label?: string;
   popup?: string[];
   name?: string;
-  colorScale?: "linear" | "log" | "categorical" | "diverging";
+  colorScale?: "linear" | "log" | "categorical" | "diverging" | "threshold";
   colorScheme?: Palette;
+  /** The categories in the order of their colors, the two ends (or the low end, the middle and the high end) of the numbers, or the cuts of a "threshold" scale */
+  colorDomain?: (string | number | boolean)[];
+  /** The colors, as #rrggbb or by role ("var(--queria-main)"). A mark without `fill` takes the last. */
+  colorRange?: string[];
+  /** The color of rows without a value, shown in the legend */
+  colorUnknown?: string;
   ends?: [string, string];
   legend?: boolean;
   visible?: boolean;
@@ -140,7 +146,7 @@ const channelName = (v: MapMark["fill"]): string | undefined => {
   return fn === "count" ? "count" : fn === "sql" ? "value" : String(arg);
 };
 
-const SCALES = { linear: "linear", log: "log", categorical: "category", diverging: "diverging" } as const;
+const SCALES = { linear: "linear", log: "log", categorical: "category", diverging: "diverging", threshold: "threshold" } as const;
 
 const PARAM = /\$([A-Za-z_][A-Za-z0-9_]*)/g;
 
@@ -449,6 +455,9 @@ class LayerClient extends MosaicClient {
       ...(m.opacity !== undefined && { opacity: m.opacity }),
       ...(m.colorScale && { scale: SCALES[m.colorScale] }),
       ...(m.colorScheme && { palette: m.colorScheme }),
+      ...(m.colorDomain && { colorDomain: m.colorDomain }),
+      ...(m.colorRange && { colorRange: m.colorRange }),
+      ...(m.colorUnknown && { colorUnknown: m.colorUnknown }),
       ...(m.ends && { ends: m.ends }),
       ...(m.legend === false && { legend: false }),
       ...(this.domain && { domain: this.domain }),
