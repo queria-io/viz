@@ -38,6 +38,9 @@ importers:
       fdl-legacy:
         specifier: npm:@queria-io/fdl@0.22.1
         version: '@queria-io/fdl@0.22.1'
+      squirreling:
+        specifier: 0.17.17
+        version: 0.17.17
       terra-draw:
         specifier: 1.42.1
         version: 1.42.1
