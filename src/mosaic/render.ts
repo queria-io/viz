@@ -65,6 +65,8 @@ export type DrawOptions = {
   cooperativeGestures?: boolean;
   /** The API key for maps.queria.io */
   mapKey?: string;
+  /** Prefer the compact background for point-only maps without an explicit basemap or overlays. */
+  preferLiteBasemap?: boolean;
   /** The functions data of type "compute" and the maps' search boxes name */
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
   /** Puts the whole behind the marks of a spec that a click filters */
@@ -133,7 +135,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   const gated: Connector = { query };
   const coordinator = new Coordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
-  const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
+  const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, preferLiteBasemap: options.preferLiteBasemap, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
   const { renderMap } = options;
   const api = createAPIContext({
     coordinator,
