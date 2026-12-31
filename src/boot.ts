@@ -1,5 +1,4 @@
 import type { AsyncDuckDB, DuckDBBundles } from "@duckdb/duckdb-wasm";
-import { createPrefetch, extensionPatch } from "./extensions.js";
 import { stripLiterals } from "./sql.js";
 import { assertWasmAllowed, fetchFrom, loadFailureHint } from "./fetch.js";
 
@@ -56,7 +55,7 @@ const instantiate = async (bundles: DuckDBBundles): Promise<AsyncDuckDB> => {
   // so fetch the script and start it from a blob URL.
   const res = await fetchFrom(bundle.mainWorker);
   if (!res.ok) throw new Error(`${bundle.mainWorker}: ${res.status}`);
-  const url = URL.createObjectURL(new Blob([authPatch, extensionPatch, await res.text()], { type: "text/javascript" }));
+  const url = URL.createObjectURL(new Blob([authPatch, await res.text()], { type: "text/javascript" }));
   try {
     // A CSP without blob: in worker-src throws here, so this is inside the try that revokes the URL.
     const worker = new Worker(url);
@@ -105,7 +104,6 @@ export const boot = async (wasm?: string): Promise<AsyncDuckDB> => {
   return db;
 };
 
-const prefetchers = new WeakMap<AsyncDuckDB, ReturnType<typeof createPrefetch>>();
 const extensions = new WeakMap<AsyncDuckDB, Map<string, Promise<void>>>();
 
 /** Share concurrent loads on one worker. Retry failed downloads on the next query. */
@@ -114,10 +112,7 @@ export const loadCatalog = (db: AsyncDuckDB, extension: "ducklake" | "iceberg"):
   extensions.set(db, loaded);
   const found = loaded.get(extension);
   if (found) return found;
-  const worker = workers.get(db);
-  if (worker && !prefetchers.has(db)) prefetchers.set(db, createPrefetch(db, worker));
-  const ready = prefetchers.get(db)?.(extension) ?? Promise.resolve();
-  const pending = ready.then(() => db.connect()).then(async (conn) => {
+  const pending = db.connect().then(async (conn) => {
     try {
       await conn.query(`INSTALL ${extension}; LOAD ${extension}`);
     } finally {
