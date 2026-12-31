@@ -1,3 +1,4 @@
+import { columnTable } from "./runtime-columns.js";
 import { DateUnit, Precision, TimeUnit, Type, tableFromIPC, type DataType } from "@uwdata/flechette";
 import type { Types } from "./sql/types.js";
 
@@ -44,6 +45,8 @@ export function recordedTable(ipc: Uint8Array) {
     types[name] = sqlType(type);
     return name;
   });
+  const numeric = columnTable(table, columns, types);
+  if (numeric) return numeric;
   const rows = table.toArray().map(row => {
     const out: Record<string, unknown> = {};
     for (const name of columns) {

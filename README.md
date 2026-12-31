@@ -77,7 +77,9 @@ Use one connection per embed. For direct queries, call `await connection.loadTab
 
 Supported values include text, booleans, safe integers, floating-point values, day dates, timestamps and decimals with safe unscaled integers that round-trip through the SQL engine. Unsupported types and inexact values raise errors.
 
-When a selection changes, the viewer can reuse the most recent counts grouped and sorted by an integer column on the same loaded table (up to 4,096 groups). It also filters simple numeric projections with integer `IN` lists directly in memory. Replacing a table invalidates its cached counts. Other queries use the regular SQL execution path.
+For a nonempty table of non-null Int32 and Float64 columns, the viewer keeps a private copy of the typed arrays. It can return plain projections, filter an integer column with an `IN` list, and count up to 4,096 distinct integer keys in ascending order without building row objects. This includes the selection flag added by a linked chart. Other queries can scan the same columns through Squirreling. Tables containing nulls or other types use the row decoder.
+
+Both paths can reuse the most recent ordered counts on an integer key when a selection changes. Replacing a table invalidates its cached counts.
 
 ## Datasets
 
