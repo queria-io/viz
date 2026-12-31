@@ -64,6 +64,7 @@
     "@uwdata/mosaic-spec": "0.35.1",
     "@uwdata/mosaic-sql": "0.35.1",
     "@uwdata/vgplot": "0.35.1",
+    "fdl-legacy": "npm:@queria-io/fdl@0.22.1",
     "terra-draw": "1.42.1",
     "terra-draw-maplibre-gl-adapter": "1.5.0"
   },

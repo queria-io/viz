@@ -35,6 +35,9 @@ importers:
       '@uwdata/vgplot':
         specifier: 0.35.1
         version: 0.35.1
+      fdl-legacy:
+        specifier: npm:@queria-io/fdl@0.22.1
+        version: '@queria-io/fdl@0.22.1'
       terra-draw:
         specifier: 1.42.1
         version: 1.42.1
@@ -492,6 +495,10 @@ packages:
 
   '@probe.gl/stats@4.1.2':
     resolution: {integrity: sha512-Hqc0UIHd0IZ2+JbovzTz7lYG7CY9D8yCB81zyP92Zl9UDSPcw2cLbTySW14keAQeAo1sjGjUw0+KHxr0Y2h/hA==}
+
+  '@queria-io/fdl@0.22.1':
+    resolution: {integrity: sha512-Iyist/hpC52ZYgW5Q9AHJOGYFdfzBQDPvtC8O8DTUnfeKDp69UlX5Mj+WTYIP99415sG4nalBOl+vazMt/5vog==}
+    engines: {node: '>=20'}
 
   '@queria-io/fdl@0.36.0':
     resolution: {integrity: sha512-ZsgTEzjqTSsWZl/6PM6Boi95meWfP/f1DGOkDaDk+QMjt65+eVi/y8484ljCsndudk/40SDuHF06dFZw+88JAQ==}
@@ -1108,6 +1115,9 @@ packages:
 
   hyparquet-writer@0.18.13:
     resolution: {integrity: sha512-brKCsqQuqCtbgkamO3q4foNWzQ12yLbtm8XRePBxoLRtVYXMKeSD88Qbhbv1NE9WGBsdLioseoFe5Ykwp0TatQ==}
+
+  hyparquet@1.32.0:
+    resolution: {integrity: sha512-SpkvdfgQjcdCJA+MTzo0WSreLLy/aLRYs3xetk1SsuFvq8vF+J/97OaRnZhf+p5Nx3J27i9FhSC0bJ5eQZG/7Q==}
 
   hyparquet@1.35.4:
     resolution: {integrity: sha512-Nz0S5m7oNLEczDMt53JHbKbyCNdwqo5szGbHgRSvTfN1XSlyDQyFxTbxxuxx1iyrJTqJqP6dfuhmKxUQdWiAdg==}
@@ -2036,6 +2046,11 @@ snapshots:
 
   '@probe.gl/stats@4.1.2': {}
 
+  '@queria-io/fdl@0.22.1':
+    dependencies:
+      fzstd: 0.1.1
+      hyparquet: 1.32.0
+
   '@queria-io/fdl@0.36.0':
     dependencies:
       hyparquet: 1.35.4
@@ -2681,6 +2696,8 @@ snapshots:
   hyparquet-writer@0.18.13:
     dependencies:
       hyparquet: 1.35.4
+
+  hyparquet@1.32.0: {}
 
   hyparquet@1.35.4: {}
 

@@ -1,5 +1,5 @@
 import type { AsyncDuckDB, AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
-import { boot, setAuth, withSpatial } from "./boot.js";
+import { boot, loadCatalog, setAuth, withSpatial } from "./boot.js";
 import { datasetsIn, lit } from "./sql.js";
 import { fetchFrom, loadFailureHint } from "./fetch.js";
 import { resolve } from "@queria-io/fdl";
@@ -29,7 +29,7 @@ export type ConnectOptions = {
   /**
    * A data token (qd_...) for datasets that are not public, or a function that returns one. A function is
    * called before each request, so it can return a fresh token. The token is sent to the API and to the
-   * files of the declared datasets. DuckDB is shared by the page, so use one token per page.
+   * files of the declared datasets and their same-origin DuckLake dependencies. DuckDB is shared by the page, so use one token per page.
    */
   token?: string | (() => string | Promise<string>);
 };
@@ -100,14 +100,22 @@ export const catalogOf = (catalogUrl: string): { root: string; version?: string 
 };
 
 /**
- * The SQL that attaches a dataset at the version the API named. The version is looked up first, so that a
+ * Plan the attachment at the version the API named. The version is looked up first, so that a
  * withdrawn or expired one fails with the reason. This needs no DuckDB, so it runs while DuckDB starts.
  */
-export const prepare = async (alias: string, d: Dataset, token: string | null): Promise<string> => {
-  const { root, version } = catalogOf(d.versioned_catalog_url ?? d.catalog_url);
+export const prepare = async (alias: string, d: Dataset, token: string | null) => {
   if (!ALIAS.test(alias)) throw new Error("Invalid dataset alias");
+  if (new URL(d.catalog_url).pathname.endsWith("/metadata.db")) {
+    const { prepareLegacy } = await import("./legacy.js");
+    return prepareLegacy(alias, d, token);
+  }
+  const { root } = catalogOf(d.catalog_url);
+  const pinned = catalogOf(d.versioned_catalog_url ?? d.catalog_url);
+  if (pinned.root !== root) throw new Error("Versioned catalog belongs to another dataset");
+  const { version } = pinned;
   const { catalogUrl } = await resolve(root, { version, token: token ?? undefined });
-  return `ATTACH ${lit(alias)} AS "${alias}" (TYPE iceberg, ENDPOINT ${lit(catalogUrl)}, AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')`;
+  const sql = `ATTACH ${lit(alias)} AS "${alias}" (TYPE iceberg, ENDPOINT ${lit(catalogUrl)}, AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')`;
+  return { extension: "iceberg" as const, roots: [root], attach: (db: AsyncDuckDB) => attach(db, sql) };
 };
 
 const attach = async (db: AsyncDuckDB, sql: string): Promise<void> => {
@@ -215,9 +223,10 @@ export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptio
     return p;
   };
 
-  const prepared = new Map<string, Promise<string>>();
+  type Prepared = Awaited<ReturnType<typeof prepare>>;
+  const prepared = new Map<string, Promise<Prepared>>();
   /** What attaching the alias needs, read once (prepare). A failure is read again by the next query. */
-  const prepareOnce = (alias: string, token: Promise<string | null>): Promise<string> => {
+  const prepareOnce = (alias: string, token: Promise<string | null>): Promise<Prepared> => {
     const found = prepared.get(alias);
     if (found) return found;
     const p = Promise.all([row(declared.get(alias) ?? "", token), token])
@@ -233,15 +242,15 @@ export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptio
   /** Declared aliases the SQL references. Other three-part names are left to DuckDB (alias.column.field). */
   const used = (sql: string): string[] => datasetsIn(sql).filter((a) => declared.has(a));
 
-  const ensure = async (e: Engine, db: AsyncDuckDB, alias: string, token: Promise<string | null>): Promise<void> => {
+  const ensure = async (e: Engine, db: AsyncDuckDB, alias: string, plan: Prepared): Promise<void> => {
     const qualified = declared.get(alias) ?? "";
     const prev = e.attached.get(alias);
     if (prev && prev.qualified !== qualified)
       throw new Error(`Alias ${alias} is already used for ${prev.qualified} on this page. Declare ${qualified} with another alias`);
     const done =
       prev?.done ??
-      prepareOnce(alias, token)
-        .then((sql) => attach(db, sql))
+      loadCatalog(db, plan.extension)
+        .then(() => plan.attach(db))
         .catch((err: unknown) => {
           e.attached.delete(alias);
           throw err;
@@ -256,14 +265,9 @@ export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptio
     const aliasesUsed = used(query);
     // Look up the datasets while DuckDB starts. The token function is called once per query.
     const token = auth();
-    // Read what attaching needs for every declared dataset, not only the ones this SQL reads: a page's later
-    // queries read the others, and reading them now overlaps with DuckDB starting and with this query.
-    // A failure here is reported by the query that reads that dataset.
-    for (const a of declared.keys()) prepareOnce(a, token).catch(() => undefined);
-    const [db, t, ds] = await Promise.all([eng.db(), token, Promise.all(aliasesUsed.map((a) => row(declared.get(a) ?? "", token)))]);
-    // Data files are read by the DuckDB worker, so hand it the token and the datasets it may go to.
-    if (t !== null) setAuth(db, t, ds.map((d) => catalogOf(d.catalog_url).root));
-    await Promise.all(aliasesUsed.map((a) => ensure(eng, db, a, token)));
+    const [db, t, plans] = await Promise.all([eng.db(), token, Promise.all(aliasesUsed.map((a) => prepareOnce(a, token)))]);
+    if (t !== null) setAuth(db, t, plans.flatMap((plan) => plan.roots));
+    await Promise.all(aliasesUsed.map((a, i) => ensure(eng, db, a, plans[i])));
     const once = async (): Promise<T> => {
       const conn = await db.connect();
       try {
@@ -277,6 +281,7 @@ export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptio
       return await withSpatial(db, query, once);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
+      const ds = await Promise.all(aliasesUsed.map((a) => row(declared.get(a) ?? "", token)));
       const next = hints(message, ds, datasetsIn(query).filter((a) => !declared.has(a)));
       throw next.length === 0 ? e : new Error([message, ...next].join("\n"), { cause: e });
     }

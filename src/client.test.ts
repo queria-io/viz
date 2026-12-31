@@ -1,3 +1,4 @@
+import type { AsyncDuckDB } from "@duckdb/duckdb-wasm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aliases, connect, catalogOf, hints, lookup, parseDatasets, prepare, shareLink, sharePayload } from "./client.js";
 
@@ -31,7 +32,7 @@ describe("catalogOf", () => {
     expect(catalogOf("https://data.queria.io/d/k/rest")).toEqual({ root: "https://data.queria.io/d/k/" });
     expect(catalogOf("https://data.queria.io/d/k/rest/c1")).toEqual({ root: "https://data.queria.io/d/k/", version: "c1" });
   });
-  it("refuses a dataset published before FDL v2", () =>
+  it("rejects other URLs in the REST parser", () =>
     expect(() => catalogOf("https://data.queria.io/d/k/metadata.db?v=1")).toThrow("not the catalog of a dataset published with FDL v2"));
 });
 
@@ -50,9 +51,16 @@ describe("prepare", () => {
     vi.stubGlobal("fetch", fetch);
     return fetch;
   };
+  const sqlOf = async (plan: Awaited<ReturnType<typeof prepare>>) => {
+    const query = vi.fn();
+    await plan.attach({ connect: async () => ({query, close: vi.fn()}) } as unknown as AsyncDuckDB);
+    return query.mock.calls[0][0];
+  };
   it("attaches the version the API named, and sends the token", async () => {
     const fetch = serve({});
-    expect(await prepare("b", row, "qd_t")).toBe(
+    const plan = await prepare("b", row, "qd_t");
+    expect(plan).toMatchObject({ extension: "iceberg", roots: [root] });
+    expect(await sqlOf(plan)).toBe(
       `ATTACH 'b' AS "b" (TYPE iceberg, ENDPOINT '${root}rest/${commit}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')`,
     );
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -62,8 +70,14 @@ describe("prepare", () => {
   it("pins the latest live release when the API gives an unversioned catalog", async () => {
     serve({});
     const url = "https://data.queria.io/owner's/a/rest/";
-    const sql = await prepare("a", { qualified_name: "queria/a", catalog_url: url }, null);
+    const sql = await sqlOf(await prepare("a", { qualified_name: "queria/a", catalog_url: url }, null));
     expect(sql).toContain(`ENDPOINT 'https://data.queria.io/owner''s/a/rest/${newer}'`);
+  });
+  it("rejects a mismatched versioned root before sending any credentials", async () => {
+    const fetch = serve({});
+    await expect(prepare("a", { ...row, versioned_catalog_url: "https://other.test/a/rest/" + commit }, "test"))
+      .rejects.toThrow("another dataset");
+    expect(fetch).not.toHaveBeenCalled();
   });
   it("tells why an expired version cannot be read", async () => {
     serve({ "fdl:expired": "2026-12-25" });

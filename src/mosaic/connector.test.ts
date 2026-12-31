@@ -38,15 +38,15 @@ it("tells which queries are answered without starting the fallback", async () =>
 });
 
 describe("versions", () => {
-  it("records the commit from a pinned FDL catalog and skips floating or legacy URLs", () => {
-    const root = "https://data.queria.io/datasets/queria/lg_code/rest";
+  it("records versions from both catalog formats and skips floating URLs", () => {
+    const root = "https://data.queria.io/datasets/queria/cities/rest";
     const commit = "01a2c026-a2aa-77aa-b273-aba3be7f59da";
     expect(versionsOf([
-      { qualified_name: "queria/lg_code", catalog_url: root, versioned_catalog_url: `${root}/${commit}` },
+      { qualified_name: "queria/cities", catalog_url: root, versioned_catalog_url: `${root}/${commit}` },
       { qualified_name: "queria/other", catalog_url: `${root}/${commit}/` },
       { qualified_name: "queria/latest", catalog_url: root },
       { qualified_name: "queria/legacy", catalog_url: "https://example.org/metadata.db?v=1" },
-    ])).toEqual({ "queria/lg_code": commit, "queria/other": commit });
+    ])).toEqual({ "queria/cities": commit, "queria/other": commit, "queria/legacy": "1" });
   });
   it("reads each dataset's version and tells whether the record is of the same versions", () => {
     const now = versionsOf([
