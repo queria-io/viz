@@ -4,7 +4,7 @@ import type { Dataset } from "../client.js";
 import { TONES, type Tone } from "../render/look.js";
 import { themeOf } from "../render/themes.js";
 import { BACKGROUND, PADDING, sizeOf, svgPng, withFooter } from "../render/export.js";
-import { renderSpec, type RenderDocOptions } from "./doc.js";
+import { renderSpec, type RenderDocOptions } from "./with-map.js";
 import { esc } from "../render/escape.js";
 import { inspectLabels, type LabelReport } from "./inspect.js";
 import { plotImage } from "./plot-image.js";

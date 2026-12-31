@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Dataset } from "../client.js";
 import { attributionHtml } from "../render/attribution.js";
 import type { Recorded } from "../mosaic/connector.js";
-import { renderDoc, type Doc as DocValue, type RenderDocOptions } from "../mosaic/doc.js";
+import { renderDoc, type Doc as DocValue, type RenderDocOptions } from "../mosaic/with-map.js";
 import { useQueria } from "./query.js";
 
 /**

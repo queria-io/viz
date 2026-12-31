@@ -1,6 +1,7 @@
 import { Param } from "@uwdata/mosaic-core";
 import { describe, expect, it, test } from "vitest";
-import { type MapMark, rowsTable, defaultBasemap, shapeOf, writeParams } from "./map.js";
+import { type MapMark, rowsTable, defaultBasemap, shapeOf } from "./map.js";
+import { writeParams } from "../mosaic/channel.js";
 
 describe("rowsTable", () => {
   test("reads rows like a query's result", () => {

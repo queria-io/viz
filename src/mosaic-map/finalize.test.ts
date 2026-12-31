@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { renderDoc, type Doc } from "../mosaic/doc.js";
+import { renderDoc, type Doc } from "../mosaic/with-map.js";
 
 const { made } = vi.hoisted(() => ({ made: [] as { removed: boolean }[] }));
 
