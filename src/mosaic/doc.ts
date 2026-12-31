@@ -1,4 +1,5 @@
 // Documents of version 3: Mosaic's data and params shared by blocks laid out in reading order or on a grid.
+import { checkFeatures } from "./features.js";
 import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
 import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
@@ -358,6 +359,7 @@ const hasMap = (s: unknown): boolean => {
  * DuckDB; the others go to the connection.
  */
 export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
+  checkFeatures(source);
   const edges = edgesOf(source.relations, source.data);
   const needsMap = source.blocks.some((block) => block.type === "spec" && hasMap(block.spec));
   if (needsMap && !options.loadMap) throw new Error("Map documents need loadMap: () => import('@queria-io/viz/mosaic-map')");
