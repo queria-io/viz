@@ -19,7 +19,7 @@ await view.settled()
 view.finalize()
 ```
 
-The viewer has no built-in database or map renderer. To enable maps, supply a loader. It runs once per document containing a map, including maps in concatenated views or other tabs.
+The viewer has no built-in database or map renderer. To enable maps, supply a loader. It runs once per document containing a map, including maps in concatenated views or other tabs. If the loader throws or rejects, the viewer calls `onError` once and displays the error in each map while rendering the other views.
 
 ```ts
 import { renderDoc } from "@queria-io/viz/viewer"
