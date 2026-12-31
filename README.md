@@ -158,6 +158,8 @@ Load the elements from jsDelivr. MapLibre and DuckDB WASM are loaded from the sa
 <queria-doc datasets="queria/e_stat" src="doc.json"></queria-doc>
 ```
 
+Set `preferLiteBasemap: true` in the options of `renderDoc` or `renderSpec`, on the React `Doc` component, or use the `prefer-lite-basemap` HTML attribute. Maps with only visible dot marks use a background of water, borders and place names. An explicit `basemap`, additional map layers or any other visible mark keeps the usual style. If the compact style cannot be fetched, the viewer retries with the standard style. The default is unchanged.
+
 `src` loads the document from a URL; `doc` takes it as JSON instead. `cooperative-gestures` keeps the wheel and one finger for scrolling the page over its maps, for maps inside a feed or a chat. Maps load their style from [maps.queria.io](https://maps.queria.io/v1/styles/light.json): `map-key` (`mapKey` in `renderDoc`) is the API key it counts the loads against; without one, only the base maps load, and `layers` are left out. In a module script, import the functions from `https://cdn.jsdelivr.net/npm/@queria-io/viz@0.32/+esm`.
 
 ## HTML with a bundler

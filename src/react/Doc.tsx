@@ -35,7 +35,7 @@ export const Doc = ({ doc, recorded, ...options }: { doc: DocValue; recorded?: R
       finalize?.();
     };
     // The document and the default theme are compared by their JSON, so equal objects made on each render draw once.
-  }, [conn, key, recorded, options.theme, options.locale, options.record, options.cooperativeGestures, options.mapKey]);
+  }, [conn, key, recorded, options.theme, options.locale, options.record, options.cooperativeGestures, options.mapKey, options.preferLiteBasemap]);
   return (
     <div>
       <div ref={ref} />

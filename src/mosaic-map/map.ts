@@ -111,6 +111,8 @@ export type MapContext = {
   onError?: (error: unknown) => void;
   /** The API key for maps.queria.io */
   mapKey?: string;
+  /** Prefer the compact background for point-only maps without an explicit basemap or overlays. */
+  preferLiteBasemap?: boolean;
   /** Maps made so far, removed when the document is finalized */
   maps?: MapLibreMap[];
   /** The document is finalized: a map whose style is still loading is not made, as nothing would remove it. */
@@ -119,6 +121,26 @@ export type MapContext = {
   pending?: Set<Promise<unknown>>;
   /** The functions a search box calls, by name */
   functions?: Readonly<Record<string, SearchFn>>;
+};
+
+/** Keep explicit backgrounds and maps that need other sources on their existing style. */
+export const loadMapStyle = async (ctx: MapContext, options: MapOptions) => {
+  const { entries, layers, basemap } = options;
+  const { tone, mapKey } = ctx;
+  if (ctx.preferLiteBasemap && !basemap && !layers?.length) {
+    const visible = entries.filter((e): e is MapMark => "mark" in e && e.visible !== false);
+    if (visible.length && visible.every((m) => m.mark === "dot")) {
+      const url = new URL(mapStyleUrl(tone, mapKey));
+      url.pathname = `/v1/styles/mcp-${tone}.json`;
+      try {
+        const style = await loadStyle(() => url.href);
+        if (style.version === 8 && style.sources?.protomaps && Array.isArray(style.layers) && style.layers.length) return style;
+      } catch {
+        // The style may not be deployed yet. The usual loader reports any failure of the fallback.
+      }
+    }
+  }
+  return loadStyle((names) => mapStyleUrl(tone, mapKey, { basemap: basemap ?? defaultBasemap(entries), layers: names }), layers, ctx.onError);
 };
 
 /** Keep a promise in the context's pending work until it ends */
@@ -218,10 +240,10 @@ class MapView {
   }
 
   private async start(): Promise<MapLibreMap> {
-    const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4, basemap = defaultBasemap(this.options.entries), layers } = this.options;
+    const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4 } = this.options;
     const [maplibregl, style] = await Promise.all([
       loadMaplibre(),
-      loadStyle((names) => mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers: names }), layers, this.ctx.onError),
+      loadMapStyle(this.ctx, this.options),
     ]);
     linkCss(maplibregl.getVersion());
     if (this.ctx.finalized) return new Promise(() => undefined);
