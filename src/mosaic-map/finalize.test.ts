@@ -4,6 +4,8 @@ import { renderDoc, type Doc } from "../mosaic/with-map.js";
 
 const { made } = vi.hoisted(() => ({ made: [] as { removed: boolean }[] }));
 
+vi.mock("@deck.gl/mapbox", () => ({ MapboxOverlay: class {} }));
+vi.mock("@deck.gl/layers", () => ({ ScatterplotLayer: class {} }));
 vi.mock("maplibre-gl", () => ({
   getVersion: () => "5.0.0",
   Map: class {

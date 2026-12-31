@@ -65,6 +65,8 @@ export type DrawOptions = {
   cooperativeGestures?: boolean;
   /** The API key for maps.queria.io */
   mapKey?: string;
+  /** Prefer the compact background for point-only maps without an explicit basemap or overlays. */
+  preferLiteBasemap?: boolean;
   /** The functions data of type "compute" and the maps' search boxes name */
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
   /** Puts the whole behind the marks of a spec that a click filters */
@@ -81,6 +83,8 @@ export type DrawOptions = {
    * those queries have none for them, and a miss would start DuckDB only to answer it.
    */
   canQuery?: (sql: string) => boolean;
+  /** Base tables come from recorded IPC on a cache miss. Never queue their original SQL. */
+  restored?: boolean;
   /**
    * Whether queries sent at the same moment are merged into one, as by default. Which ones are merged changes with the
    * timing of each draw, so the SQL that is recorded or answered from a record must not be.
@@ -109,6 +113,8 @@ export type DocApp = {
   params: Map<string, Param<unknown> | Selection>;
   /** Draw the specs into their elements. The data they read become tables the first time a spec reads them. */
   draw: (targets: readonly Target[]) => Promise<void>;
+  /** Include tables that have not been needed yet, e.g. on unopened tabs. */
+  prepareRecording: (names: string[]) => Promise<boolean>;
   /** Resolves once every query has been answered and the plots have drawn their results */
   settled: () => Promise<void>;
   finalize: () => void;
@@ -134,7 +140,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   const gated: Connector = { query };
   const coordinator = new Coordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
-  const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
+  const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, preferLiteBasemap: options.preferLiteBasemap, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
   const { renderMap } = options;
   const api = "createAPIContext" in renderer && renderer.createAPIContext({
     coordinator,
@@ -206,6 +212,26 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       if ([...coordinator.clients].every((c, i) => c.pending === pending[i])) return;
     }
   };
+  const makeTables = async (entries: [string, Spec][]) => {
+    if ("query" in renderer) {
+      if (entries.length) await setup.exec([createTable(renderer.options.from, renderer.query, { replace: true, view: true })]);
+      return;
+    }
+    const { astToDOM, parseSpec, createAPIContext } = renderer;
+    const tables = Object.fromEntries(entries.filter(([, d]) => !isCompute(d)).map(([name, d]) => [name, { replace: true, ...d }]));
+    // The document schema validates Queria inputs that Mosaic's types do not know.
+    await astToDOM(parseSpec({ data: tables, vconcat: [] } as never), { api: createAPIContext({ coordinator: setup }) } as never);
+  };
+  const prepareRecording = async (names: string[]) => {
+    // Recomputing a parameterized dependency would make the saved rows stale.
+    if (names.some((name) => changing.has(name))) return false;
+    const pending = Object.entries(usedData(data, names.map(from => ({ from })))).filter(([name]) => !made.has(name));
+    if (pending.length) {
+      await makeTables(pending);
+      pending.forEach(([name]) => made.add(name));
+    }
+    return true;
+  };
   let first = true;
   const drawOnce = async (targets: readonly Target[]): Promise<void> => {
     const specs = targets.map((t) => withLook(t.spec, { ...look, title: t.title }));
@@ -214,21 +240,13 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     const passed = (options.through ?? []).filter((t) => from.has(t.to)).flatMap((t) => t.reads.map((name) => ({ from: name })));
     const fresh = Object.entries(usedData(data, [...specs, ...passed])).filter(([name]) => !made.has(name));
     const computed = fresh.filter((e): e is [string, ComputeData] => isCompute(e[1]));
-    const tables = Object.fromEntries(fresh.filter(([, d]) => !isCompute(d)).map(([name, d]) => [name, { replace: true, ...d }]));
     computed.forEach(([name, d]) => functionOf(name, d));
     // The computed tables are there before Mosaic makes the data that read them. The views' queries wait for both.
     const making = ready
       .catch(() => undefined)
       .then(async () => {
         for (const [name, d] of computed) await compute(name, d, setup);
-        if ("query" in renderer) {
-          if (fresh.length) await setup.exec([createTable(renderer.options.from, renderer.query, { replace: true, view: true })]);
-          return;
-        }
-        const { astToDOM, parseSpec, createAPIContext } = renderer;
-        // `as never`: the doc is checked by its JSON Schema, not by Mosaic's types. Those know neither Queria's own
-        // components (map, table, kpi, value) nor a Selection in the params map, though Mosaic takes both
-        await astToDOM(parseSpec({ data: tables, vconcat: [] } as never), { api: createAPIContext({ coordinator: setup }) } as never);
+        if (!options.restored) await makeTables(fresh);
       });
     ready = making;
     // A view whose query fails shows the error; `settled` waits for the data.
@@ -325,6 +343,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   return {
     coordinator,
     params: active,
+    prepareRecording,
     draw,
     settled,
     finalize: () => {

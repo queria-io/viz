@@ -35,6 +35,12 @@ export type ConnectOptions = {
   token?: string | (() => string | Promise<string>);
 };
 
+export type TableConnection = Pick<Connection, "arrow"> & {
+  /** Insert a recorded Arrow IPC stream into a private document schema. */
+  loadTable: (name: string, ipc: Uint8Array, options: { schema: string }) => Promise<void>;
+  releaseSchema?: (schema: string) => Promise<void>;
+};
+
 export type Connection = {
   /** Run SQL and return rows as plain objects. Datasets the SQL references are attached on first use. */
   sql: <T = Record<string, unknown>>(sql: string) => Promise<T[]>;
@@ -273,7 +279,7 @@ export const closeAll = async (): Promise<void> => {
  * Connect to Queria datasets. Declare every dataset the SQL reads by its fully qualified name;
  * the SQL refers to it by alias, such as e_stat.census.population. Short names are never resolved.
  */
-export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptions): Connection => {
+export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptions): Connection & TableConnection => {
   const declared = aliases(datasets);
   const auth = async (): Promise<string | null> => (token === undefined ? null : typeof token === "string" ? token : await token());
   const rows = new Map<string, Promise<Dataset>>();
@@ -373,7 +379,21 @@ export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptio
   const shareUrl = (query: string): Promise<string> =>
     shareLink(sharePayload(query, used(query).map((alias) => ({ alias, qualifiedName: declared.get(alias) ?? "" }))));
 
-  return { sql, arrow, sources, shareUrl };
+  const loadTable: TableConnection["loadTable"] = async (name, ipc, { schema }) => {
+    const db = await engine(wasmUrl).db();
+    const conn = await db.connect();
+    try {
+      await conn.query(useSchemaSql(schema));
+      await conn.insertArrowFromIPCStream(ipc, { name, schema, create: true });
+    } finally {
+      await conn.close();
+    }
+  };
+  const releaseSchema = async (schema: string) => {
+    if (!/^q_replay_[0-9]+$/.test(schema)) throw Error("Invalid replay schema");
+    await arrow(`DROP SCHEMA IF EXISTS memory.${schema} CASCADE`);
+  };
+  return { sql, arrow, sources, shareUrl, loadTable, releaseSchema };
 };
 
 /** What queria.io/s opens: a report document with one block that shows the result of the SQL as a table. */

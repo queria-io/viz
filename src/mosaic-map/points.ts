@@ -38,7 +38,8 @@ export const gridRows = (rows: Record<string, unknown>[], [dy, dx]: [number, num
     return { geometry: { type: "Polygon", coordinates: [ring] }, count: Number(r.count) };
   });
 
-const rgba = (hex: string, alpha: number): number[] => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), Math.round(alpha * 255)];
+const rgba = (hex: string, alpha: number): [number, number, number, number] =>
+  [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16), Math.round(alpha * 255)];
 
 type Overlay = {
   setProps(props: { layers: unknown[] }): void;
@@ -125,7 +126,11 @@ export class DeckPoints {
     const n = table.numRows;
     const [lng, lat] = [table.getChild(layer.longitude)?.toArray() ?? [], table.getChild(layer.latitude)?.toArray() ?? []];
     const positions = new Float64Array(n * 2);
-    for (let i = 0; i < n; i++) [positions[i * 2], positions[i * 2 + 1]] = [Number(lng[i]), Number(lat[i])];
+    // ScatterplotLayer expects a single XY attribute. Pack the two columns directly into its binary input.
+    for (let i = 0; i < n; i++) {
+      positions[i * 2] = Number(lng[i]);
+      positions[i * 2 + 1] = Number(lat[i]);
+    }
     // Colors are found for each value once, not for each point.
     const options = colorOptions(layer, colors, colors.ramp, index, locale);
     const { fixed } = options;
@@ -138,9 +143,9 @@ export class DeckPoints {
       options,
     );
     const colorOf = new Map(distinct.map((v, i) => [v, rgba(scaled.colors[i], layer.opacity ?? 0.9)]));
-    const fill = new Uint8Array(n * 4);
+    const fill = layer.color ? new Uint8Array(n * 4) : null;
     const plain = rgba(fixed, layer.opacity ?? 0.9);
-    for (let i = 0; i < n; i++) fill.set(layer.color ? (colorOf.get(values[i]) ?? plain) : plain, i * 4);
+    if (fill) for (let i = 0; i < n; i++) fill.set(colorOf.get(values[i]) ?? plain, i * 4);
     const shown = [layer.label, ...(layer.popup ?? [])].filter((c): c is string => typeof c === "string").map((c) => [c, table.getChild(c)] as const);
     // An empty cell has no line.
     const linesOf = (i: number): string =>
@@ -154,7 +159,14 @@ export class DeckPoints {
       new ScatterplotLayer({
         id: this.id,
         beforeId: drawnOver(this.map),
-        data: { length: n, attributes: { getPosition: { value: positions, size: 2 }, getFillColor: { value: fill, size: 4, normalized: true } } },
+        data: {
+          length: n,
+          attributes: {
+            getPosition: { value: positions, size: 2 },
+            ...(fill && { getFillColor: { value: fill, size: 4, normalized: true } }),
+          },
+        },
+        ...(fill ? {} : { getFillColor: plain }),
         radiusUnits: "pixels",
         getRadius: 3,
         radiusMinPixels: 1,

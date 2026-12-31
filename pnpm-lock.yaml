@@ -35,6 +35,9 @@ importers:
       '@uwdata/vgplot':
         specifier: 0.35.1
         version: 0.35.1
+      squirreling:
+        specifier: 0.17.17
+        version: 0.17.17
       terra-draw:
         specifier: 1.42.1
         version: 1.42.1
@@ -1395,6 +1398,9 @@ packages:
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
+
+  squirreling@0.17.17:
+    resolution: {integrity: sha512-7wQ14JBZ98mBI4Bnqll2fKT16Gp6Vb+aqJsYnTt6p9pKPx52lzzTYYKrFbG3rgVGZdCysU8Ds2u9+6AJsMhrQA==}
 
   stackback@0.0.2:
     resolution: {integrity: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==}
@@ -2946,6 +2952,8 @@ snapshots:
   siginfo@2.0.0: {}
 
   source-map-js@1.2.2: {}
+
+  squirreling@0.17.17: {}
 
   stackback@0.0.2: {}
 

@@ -57,6 +57,30 @@ Pass an array to `specBundle` to share a build across documents. The plugin keep
 
 If `featuresOf(doc).fallback` lists unsupported marks or dynamic views, the plugin keeps the general viewer for the whole build. A specialized viewer rejects a new document requiring missing features before replacing the current view. Rebuild when the set of views changes. Keep unrelated Mosaic views in a separate build, as they would use the same Plot exports.
 
+## Running viewer SQL locally
+
+Use the optional `@queria-io/viz/runtime` entry to run SQL over inline values or Arrow IPC tables. It does not fetch datasets. The runtime runs a subset of SQL with Squirreling, including filters, grouped aggregates and joins. Check the queries you use before switching connections.
+
+```ts
+import { viewerConnection } from "@queria-io/viz/runtime"
+import { renderDoc } from "@queria-io/viz/viewer"
+
+const connection = viewerConnection()
+const view = await renderDoc(element, doc, { connection })
+await view.settled()
+// When removing the document:
+view.finalize()
+connection.dispose()
+```
+
+Use one connection per embed. For direct queries, call `await connection.loadTable(name, ipc, { schema })` with Arrow IPC bytes or a standard Base64 string and then `await connection.arrow(sql, { schema })`. Each schema is private to the connection. Replacing a table invalidates derived tables in that schema. Pass an AbortSignal as `signal` to dispose on abort. The optional `sources` list supplies credits only.
+
+Supported values include text, booleans, safe integers, floating-point values, day dates, timestamps and decimals with safe unscaled integers that round-trip through the SQL engine. Unsupported types and inexact values raise errors.
+
+For a nonempty table of non-null Int32 and Float64 columns, the viewer keeps a private copy of the typed arrays. It can return plain projections, filter an integer column with an `IN` list, and count up to 4,096 distinct integer keys in ascending order without building row objects. This includes the selection flag added by a linked chart. Other queries can scan the same columns through Squirreling. Tables containing nulls or other types use the row decoder.
+
+Both paths can reuse the most recent ordered counts on an integer key when a selection changes. Replacing a table invalidates its cached counts.
+
 ## Datasets
 
 Declare every dataset the SQL reads by its fully qualified name (`handle/name`). In SQL, refer to it by the last part of the name, as in `e_stat.<schema>.<table>`. To read two datasets with the same name, give them aliases: `{ a: "alice/e_stat", b: "bob/e_stat" }`.
@@ -125,7 +149,26 @@ Set `tip: false` to turn hover off. For custom text, use a SQL title or set a ti
 
 ### Recorded answers
 
-`record: true` keeps every query and its answer, with the version of each dataset (`await recorded()`), and `recorded` answers the same queries later without starting DuckDB, such as the first view of a page. Queries that were not recorded go to the connection. With a connection, the record is used only while every dataset is at the version it was recorded from; otherwise DuckDB draws the latest data. The tables of a document go to a schema named after its data, so the same document asks the same SQL on any page, and two documents on one page keep their tables apart. `q.arrow(sql)` returns a result as Arrow IPC bytes, and `queriaConnector`, `recordingConnector` and `replayConnector` are the Mosaic Connectors behind this.
+With `record: true`, call `await view.recorded()` after drawing. The result contains `versions`, SQL `answers` and, when eligible, `tables` keyed by the names of the document's `type: "table"` data. Answers and tables are Base64 Arrow IPC streams. DuckDB now leaves DECIMAL columns in IPC at their original precision and scale. Row consumers may still convert values to JavaScript numbers.
+
+Only share a record if recipients may read **all rows and columns**, including tables on hidden tabs. If any table exceeds 10,000 rows or depends on changing computed data, the whole record falls back to answers only. The row limit does not limit bytes. Save the record alongside the document and verify the document and dataset versions before passing a record with tables to the viewer.
+
+```ts
+import { renderDoc } from "@queria-io/viz/viewer";
+
+const view = await renderDoc(element, doc, {
+  recorded,
+  tableConnection: async () => {
+    const { connect } = await import("@queria-io/viz");
+    return connect({ datasets: [] });
+  },
+});
+await view.settled();
+```
+
+Recorded hits need no engine. The first missing query opens the supplied connection once, loads the saved tables in a private schema and runs the new query there. The original table queries are skipped. A connection with `arrow` and `loadTable` can also be supplied directly via `connection` if it provides `sources`. Without a table loader, a miss raises `NoAnswerError`. Call `view.finalize()` when the document is removed.
+
+For older answers-only records, keep supplying the original `connection`. It checks versions and handles queries missing from the record as before.
 
 `specSvg(spec, { recorded, sources })` draws a spec with a plot as an SVG image on a solid background, with the sources and the Queria logo under it; `specPng` makes it a PNG in browsers. A spec of a map is drawn as the map with its points, legend and attribution, in browsers only (`mapSvg` in `@queria-io/viz/mosaic-map` does this for a map on the page). Exports include all plot panels and their legends. Browsers preserve the displayed layout and wrapped legend labels. In Node, set up a DOM such as jsdom's first. Without layout measurements, panels follow the spec's rows and columns and legend entries stack vertically.
 
@@ -157,6 +200,8 @@ Load the elements from jsDelivr. MapLibre and DuckDB WASM are loaded from the sa
 
 <queria-doc datasets="queria/e_stat" src="doc.json"></queria-doc>
 ```
+
+Set `preferLiteBasemap: true` in the options of `renderDoc` or `renderSpec`, on the React `Doc` component, or use the `prefer-lite-basemap` HTML attribute. Maps with only visible dot marks use a background of water, borders and place names. An explicit `basemap`, additional map layers or any other visible mark keeps the usual style. If the compact style cannot be fetched, the viewer retries with the standard style. The default is unchanged.
 
 `src` loads the document from a URL; `doc` takes it as JSON instead. `cooperative-gestures` keeps the wheel and one finger for scrolling the page over its maps, for maps inside a feed or a chat. Maps load their style from [maps.queria.io](https://maps.queria.io/v1/styles/light.json): `map-key` (`mapKey` in `renderDoc`) is the API key it counts the loads against; without one, only the base maps load, and `layers` are left out. In a module script, import the functions from `https://cdn.jsdelivr.net/npm/@queria-io/viz@0.32/+esm`.
 
