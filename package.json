@@ -24,6 +24,10 @@
       "types": "./dist/esbuild.d.ts",
       "default": "./dist/esbuild.js"
     },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "default": "./dist/runtime.js"
+    },
     "./viewer": {
       "types": "./dist/viewer.d.ts",
       "default": "./dist/viewer.js"
@@ -72,6 +76,7 @@
     "@uwdata/mosaic-spec": "0.35.1",
     "@uwdata/mosaic-sql": "0.35.1",
     "@uwdata/vgplot": "0.35.1",
+    "squirreling": "0.17.17",
     "terra-draw": "1.42.1",
     "terra-draw-maplibre-gl-adapter": "1.5.0"
   },
