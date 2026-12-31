@@ -124,6 +124,45 @@ This option defaults to off. It targets static SQL tables with simple column nam
 
 Grouping adds work at startup and can increase peak memory, especially with many distinct keys. It does not reduce the input a connection has to fetch. Regrouping can change floating-point rounding. Use numeric measures and check precision with your SQL engine.
 
+### Publishing small aggregates
+
+Use `@queria-io/viz/publish` at publish time to persist the grouped rows and transformed document together. One static SQL source can join several pinned datasets. Supply your own persistent store, for example an object storage bucket. Its `get` returns a string or `null` on a miss. Its `put` must finish writing the complete object before resolving.
+
+```ts
+import { publishAggregates } from "@queria-io/viz/publish"
+
+const { key, reused } = await publishAggregates(doc, {
+  namespace: "public/land-by-region/v1",
+  commits: { "demo/prices": priceCommit, "demo/areas": areaCommit },
+  connect: () => openPinnedConnection(),
+  store: {
+    async get(key) {
+      const file = await bucket.get(key)
+      return file ? file.text() : null
+    },
+    async put(key, json) {
+      await bucket.put(key, json)
+    },
+  },
+})
+```
+
+Pass the resulting key to viewers. Serve that file from a trusted origin. The viewer still needs a SQL connection that can read inline VALUES. It needs no access to the input tables. Keep the source credits with the view.
+
+```ts
+import { readAggregates } from "@queria-io/viz/publish"
+import { renderDoc } from "@queria-io/viz/viewer"
+
+const file = await fetch("/aggregates/" + key)
+if (!file.ok) throw Error("Missing aggregate")
+const { doc: published, sources } = await readAggregates(await file.text(), key)
+const view = await renderDoc(element, published, { connection: viewerConnection })
+```
+
+A hit skips the connection entirely. The key covers the serialized JSON document, sorted dataset commits, format and namespace. Change the namespace when input aliases, definitions, audience or permissions change. Use deterministic queries and a connection pinned to the listed commits. The caller owns connection cleanup, access control and removal of obsolete files. The checksum detects accidental corruption. Only publish documents, source credits and group values safe for every reader of the file. Anyone with the file can inspect all groups.
+
+The publisher rejects unsupported plans, multiple document data entries and results outside 1–10,000 rows. It accepts text, booleans, safe integers and scale-zero decimals in the safe integer range, including null values in typed columns. Integer columns are restored as BIGINT. Reaggregating counts can change their SQL type. Web Crypto requires a secure context in the browser.
+
 ### Chart tooltips
 
 Charts and maps show the same tooltip, and follow the same rules:

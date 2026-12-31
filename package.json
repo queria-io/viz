@@ -24,6 +24,10 @@
       "types": "./dist/esbuild.d.ts",
       "default": "./dist/esbuild.js"
     },
+    "./publish": {
+      "types": "./dist/publish.d.ts",
+      "default": "./dist/publish.js"
+    },
     "./viewer": {
       "types": "./dist/viewer.d.ts",
       "default": "./dist/viewer.js"
