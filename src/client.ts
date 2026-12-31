@@ -1,4 +1,5 @@
 import type { AsyncDuckDB, AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
+import { extensionPrefetcher } from "./prefetch.js";
 import { boot, loadCatalog, setAuth, withSpatial } from "./boot.js";
 import { datasetsIn, lit } from "./sql.js";
 import { fetchFrom, loadFailureHint } from "./fetch.js";
@@ -103,13 +104,17 @@ export const catalogOf = (catalogUrl: string): { root: string; version?: string 
  * Plan the attachment at the version the API named. The version is looked up first, so that a
  * withdrawn or expired one fails with the reason. This needs no DuckDB, so it runs while DuckDB starts.
  */
-export const prepare = async (alias: string, d: Dataset, token: string | null) => {
+export const prepare = async (
+  alias: string, d: Dataset, token: string | null, prefetch?: ReturnType<typeof extensionPrefetcher>,
+) => {
   if (!ALIAS.test(alias)) throw new Error("Invalid dataset alias");
   if (new URL(d.catalog_url).pathname.endsWith("/metadata.db")) {
+    prefetch?.("ducklake");
     const { prepareLegacy } = await import("./legacy.js");
     return prepareLegacy(alias, d, token);
   }
   const { root } = catalogOf(d.catalog_url);
+  prefetch?.("iceberg");
   const pinned = catalogOf(d.versioned_catalog_url ?? d.catalog_url);
   if (pinned.root !== root) throw new Error("Versioned catalog belongs to another dataset");
   const { version } = pinned;
@@ -156,6 +161,7 @@ export const hints = (message: string, used: readonly Dataset[], undeclared: rea
 
 /** One DuckDB per WASM URL (undefined for the default), shared by every connection on the page. Aliases are global within it. */
 type Engine = {
+  prefetch: ReturnType<typeof extensionPrefetcher>;
   db: () => Promise<AsyncDuckDB>;
   /** Terminate DuckDB if it was started. Never starts it. */
   stop: () => Promise<void>;
@@ -168,6 +174,7 @@ const engine = (wasm: string | undefined): Engine => {
   if (found) return found;
   let db: Promise<AsyncDuckDB> | null = null;
   const e: Engine = {
+    prefetch: extensionPrefetcher(),
     db: async () => {
       const p = (db ??= boot(wasm).catch((err: unknown) => {
         if (db === p) {
@@ -226,11 +233,11 @@ export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptio
   type Prepared = Awaited<ReturnType<typeof prepare>>;
   const prepared = new Map<string, Promise<Prepared>>();
   /** What attaching the alias needs, read once (prepare). A failure is read again by the next query. */
-  const prepareOnce = (alias: string, token: Promise<string | null>): Promise<Prepared> => {
+  const prepareOnce = (alias: string, token: Promise<string | null>, eng: Engine): Promise<Prepared> => {
     const found = prepared.get(alias);
     if (found) return found;
     const p = Promise.all([row(declared.get(alias) ?? "", token), token])
-      .then(([d, t]) => prepare(alias, d, t))
+      .then(([d, t]) => prepare(alias, d, t, eng.prefetch))
       .catch((e: unknown) => {
         if (prepared.get(alias) === p) prepared.delete(alias);
         throw e;
@@ -265,7 +272,7 @@ export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptio
     const aliasesUsed = used(query);
     // Look up the datasets while DuckDB starts. The token function is called once per query.
     const token = auth();
-    const [db, t, plans] = await Promise.all([eng.db(), token, Promise.all(aliasesUsed.map((a) => prepareOnce(a, token)))]);
+    const [db, t, plans] = await Promise.all([eng.db(), token, Promise.all(aliasesUsed.map((a) => prepareOnce(a, token, eng)))]);
     if (t !== null) setAuth(db, t, plans.flatMap((plan) => plan.roots));
     await Promise.all(aliasesUsed.map((a, i) => ensure(eng, db, a, plans[i])));
     const once = async (): Promise<T> => {
