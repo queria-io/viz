@@ -15,7 +15,7 @@ const runPatch = () => {
       this.headers[name] = value;
     }
   }
-  runInNewContext(authPatch, { self: { addEventListener: (_: string, fn: Listener) => listeners.push(fn) }, XMLHttpRequest: FakeXHR });
+  runInNewContext(authPatch, { self: { addEventListener: (_: string, fn: Listener) => listeners.push(fn) }, XMLHttpRequest: FakeXHR, URL });
   const post = (data: unknown): boolean => {
     let stopped = false;
     listeners.forEach((fn) => fn({ data, stopImmediatePropagation: () => (stopped = true) }));
@@ -33,18 +33,21 @@ describe("authPatch", () => {
   it("sends nothing before it gets a token", () => {
     expect(runPatch().open("https://data.queria.io/x")).toEqual({});
   });
-  it("sends the token only to the given origins", () => {
+  it("sends the token only under the given roots", () => {
     const { post, open } = runPatch();
-    post({ queriaAuth: { token: "qd_t", origins: ["https://data.queria.io"] } });
-    expect(open("https://data.queria.io/d/ducklake.duckdb")).toEqual({ Authorization: "Bearer qd_t" });
+    post({ queriaAuth: { token: "qd_t", roots: ["https://data.queria.io/d/a/"] } });
+    expect(open("https://data.queria.io/d/a/rest/v1/config")).toEqual({ Authorization: "Bearer qd_t" });
+    expect(open("https://data.queria.io/d/b/x.parquet")).toEqual({});
+    expect(open("https://data.queria.io/d/a/../b/x.parquet")).toEqual({});
+    expect(open("https://data.queria.io/d/a/%2e%2e/b/x.parquet")).toEqual({});
     expect(open("https://data.queria.io.example.com/x")).toEqual({});
     expect(open("https://extensions.duckdb.org/x.wasm")).toEqual({});
   });
   it("keeps its messages from DuckDB and stops on a null token", () => {
     const { post, open } = runPatch();
-    expect(post({ queriaAuth: { token: "qd_t", origins: ["https://data.queria.io"] } })).toBe(true);
+    expect(post({ queriaAuth: { token: "qd_t", roots: ["https://data.queria.io/d/a/"] } })).toBe(true);
     expect(post({ type: "duckdb" })).toBe(false);
-    post({ queriaAuth: { token: null, origins: [] } });
+    post({ queriaAuth: { token: null, roots: [] } });
     expect(open("https://data.queria.io/x")).toEqual({});
   });
 });

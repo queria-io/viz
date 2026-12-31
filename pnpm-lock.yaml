@@ -12,8 +12,8 @@ importers:
         specifier: 1.33.1-dev114.0
         version: 1.33.1-dev114.0
       '@queria-io/fdl':
-        specifier: ^0.22.1
-        version: 0.22.1
+        specifier: ^0.36.0
+        version: 0.36.0
       '@uwdata/flechette':
         specifier: 2.8.1
         version: 2.8.1
@@ -35,9 +35,6 @@ importers:
       '@uwdata/vgplot':
         specifier: 0.35.1
         version: 0.35.1
-      fdl-v2:
-        specifier: npm:@queria-io/fdl@0.35.0
-        version: '@queria-io/fdl@0.35.0'
       squirreling:
         specifier: 0.17.17
         version: 0.17.17
@@ -499,12 +496,8 @@ packages:
   '@probe.gl/stats@4.1.2':
     resolution: {integrity: sha512-Hqc0UIHd0IZ2+JbovzTz7lYG7CY9D8yCB81zyP92Zl9UDSPcw2cLbTySW14keAQeAo1sjGjUw0+KHxr0Y2h/hA==}
 
-  '@queria-io/fdl@0.22.1':
-    resolution: {integrity: sha512-Iyist/hpC52ZYgW5Q9AHJOGYFdfzBQDPvtC8O8DTUnfeKDp69UlX5Mj+WTYIP99415sG4nalBOl+vazMt/5vog==}
-    engines: {node: '>=20'}
-
-  '@queria-io/fdl@0.35.0':
-    resolution: {integrity: sha512-/NenddRiU9OPlVQmj9eMygD3mW4KvsCXpKZMaeNasi97nBkERiUtH8Zle6Gt4OPVAS274HAorune3D9HDg8E9Q==}
+  '@queria-io/fdl@0.36.0':
+    resolution: {integrity: sha512-ZsgTEzjqTSsWZl/6PM6Boi95meWfP/f1DGOkDaDk+QMjt65+eVi/y8484ljCsndudk/40SDuHF06dFZw+88JAQ==}
     engines: {node: '>=20'}
 
   '@rolldown/pluginutils@1.0.0-beta.27':
@@ -1113,8 +1106,25 @@ packages:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
     engines: {node: ^22.13.0 || >=24.0.0}
 
-  hyparquet@1.32.0:
-    resolution: {integrity: sha512-SpkvdfgQjcdCJA+MTzo0WSreLLy/aLRYs3xetk1SsuFvq8vF+J/97OaRnZhf+p5Nx3J27i9FhSC0bJ5eQZG/7Q==}
+  hyparquet-compressors@1.1.6:
+    resolution: {integrity: sha512-gaqXrnv/8D2G+uq1RGFZnHZLZUiZEh9RwYMbcQUwJdvkY/e2xRojyABGR+In++MP5TQTze+TTinGqyDGIHIg/g==}
+
+  hyparquet-writer@0.18.13:
+    resolution: {integrity: sha512-brKCsqQuqCtbgkamO3q4foNWzQ12yLbtm8XRePBxoLRtVYXMKeSD88Qbhbv1NE9WGBsdLioseoFe5Ykwp0TatQ==}
+
+  hyparquet@1.35.4:
+    resolution: {integrity: sha512-Nz0S5m7oNLEczDMt53JHbKbyCNdwqo5szGbHgRSvTfN1XSlyDQyFxTbxxuxx1iyrJTqJqP6dfuhmKxUQdWiAdg==}
+
+  hysnappy@1.1.2:
+    resolution: {integrity: sha512-BmOXvB/T+bCUaiMYdr5/hbOuqoNbbtOsTbWO+YduMqgo51RJ7RtacqNnsMnhpo7JMsOr3rQNAbAfe5a8bWY7qQ==}
+
+  icebird@0.10.10:
+    resolution: {integrity: sha512-wfnO2Ebe45ApBlMBiJUhzKmk4fa/R4CizpI1Rs1OzKjgxZJvbQBAFQ/SEMhYV+13Lg40tPHLX6rGsgh9cxO8Bw==}
+    peerDependencies:
+      '@aws-sdk/credential-providers': ^3.0.0
+    peerDependenciesMeta:
+      '@aws-sdk/credential-providers':
+        optional: true
 
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
@@ -2029,15 +2039,14 @@ snapshots:
 
   '@probe.gl/stats@4.1.2': {}
 
-  '@queria-io/fdl@0.22.1':
+  '@queria-io/fdl@0.36.0':
     dependencies:
-      fzstd: 0.1.1
-      hyparquet: 1.32.0
-
-  '@queria-io/fdl@0.35.0':
-    dependencies:
-      fzstd: 0.1.1
-      hyparquet: 1.32.0
+      hyparquet: 1.35.4
+      hyparquet-compressors: 1.1.6
+      icebird: 0.10.10
+      squirreling: 0.17.17
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-providers'
 
   '@rolldown/pluginutils@1.0.0-beta.27': {}
 
@@ -2667,7 +2676,25 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
-  hyparquet@1.32.0: {}
+  hyparquet-compressors@1.1.6:
+    dependencies:
+      fzstd: 0.1.1
+      hysnappy: 1.1.2
+
+  hyparquet-writer@0.18.13:
+    dependencies:
+      hyparquet: 1.35.4
+
+  hyparquet@1.35.4: {}
+
+  hysnappy@1.1.2: {}
+
+  icebird@0.10.10:
+    dependencies:
+      hyparquet: 1.35.4
+      hyparquet-compressors: 1.1.6
+      hyparquet-writer: 0.18.13
+      squirreling: 0.17.17
 
   iconv-lite@0.6.3:
     dependencies:
