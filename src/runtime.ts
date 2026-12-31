@@ -4,7 +4,8 @@ import { sqlConnection } from "./sql/connection.js";
 import { recordedTable } from "./runtime-table.js";
 
 export type ViewerConnection = Pick<Connection, "arrow" | "sources"> & {
-  loadTable(name: string, ipc: Uint8Array, options: { schema: string }): Promise<void>;
+  /** Accept Arrow IPC bytes or their standard Base64 representation. */
+  loadTable(name: string, ipc: Uint8Array | string, options: { schema: string }): Promise<void>;
   dispose(): void;
 };
 export type ViewerOptions = {
