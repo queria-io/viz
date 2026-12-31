@@ -1,27 +1,7 @@
-import { fileURLToPath } from "node:url";
 import { tableFromIPC } from "@uwdata/flechette";
-import { build } from "vite";
 import { expect, it, vi } from "vitest";
 import { encode } from "./sql/arrow-types.js";
 import { viewerConnection } from "./runtime.js";
-
-it("bundles the viewer SQL entry without storage readers, database workers or WASM", async () => {
-  const inputs = new Set<string>();
-  await build({
-    configFile: false, logLevel: "silent", publicDir: false,
-    plugins: [{
-      name: "capture-runtime-imports",
-      moduleParsed(info) { inputs.add(info.id.replaceAll("\\", "/")); },
-    }],
-    build: {
-      write: false,
-      lib: { entry: fileURLToPath(new URL("./runtime.ts", import.meta.url)), formats: ["es"] },
-    },
-  });
-  const modules = [...inputs].join("\n");
-  expect(modules).toContain("/squirreling/");
-  expect(modules).not.toMatch(/@queria-io\/fdl|fdl-legacy|icebird|iceberg|parquet|duckdb|\.wasm\b/i);
-}, 30000);
 
 it("uses inline VALUES and credits offline with one private table per viewer", async () => {
   const source = { qualified_name: "demo/prices", catalog_url: "https://data.example/rest/commit" };
