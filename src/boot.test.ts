@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import type { AsyncDuckDB } from "@duckdb/duckdb-wasm";
-import { authPatch, isSpatialMissing, loadSpatial, needsSpatial } from "./boot.js";
+import { authPatch, isSpatialMissing, loadCatalog, loadSpatial, needsSpatial } from "./boot.js";
 
 type Listener = (event: { data: unknown; stopImmediatePropagation: () => void }) => void;
 
@@ -72,4 +72,15 @@ describe("spatial", () => {
     expect(isSpatialMissing("Table with name st_stations does not exist!")).toBe(false);
     expect(isSpatialMissing("Referenced column geometry does not exist")).toBe(false);
   });
+});
+
+it("loads each catalog extension only on demand, sharing concurrent calls", async () => {
+  const queries: string[] = [];
+  const conn = { query: async (sql: string) => queries.push(sql), close: async () => undefined };
+  const db = { connect: async () => conn } as unknown as AsyncDuckDB;
+  await Promise.all([loadCatalog(db, "iceberg"), loadCatalog(db, "iceberg")]);
+  expect(queries).toEqual(["INSTALL iceberg; LOAD iceberg"]);
+  await loadCatalog(db, "ducklake");
+  await loadCatalog(db, "iceberg");
+  expect(queries).toEqual(["INSTALL iceberg; LOAD iceberg", "INSTALL ducklake; LOAD ducklake"]);
 });

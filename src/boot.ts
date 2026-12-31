@@ -96,14 +96,35 @@ export const boot = async (wasm?: string): Promise<AsyncDuckDB> => {
     // Read Parquet by range instead of downloading whole files. Arrow returns DECIMAL as an unscaled
     // integer, so let DuckDB convert it to DOUBLE.
     await db.open({ path: ":memory:", filesystem: { forceFullHTTPReads: false }, query: { castDecimalToDouble: true } });
-    const conn = await db.connect();
-    await conn.query("INSTALL iceberg; LOAD iceberg").finally(() => conn.close());
   } catch (e) {
     await db.terminate().catch(() => undefined);
     const hint = loadFailureHint(String(e));
     throw hint ? new Error(hint, { cause: e }) : e;
   }
   return db;
+};
+
+const extensions = new WeakMap<AsyncDuckDB, Map<string, Promise<void>>>();
+
+/** Share concurrent loads on one worker. Retry failed downloads on the next query. */
+export const loadCatalog = (db: AsyncDuckDB, extension: "ducklake" | "iceberg"): Promise<void> => {
+  const loaded = extensions.get(db) ?? new Map<string, Promise<void>>();
+  extensions.set(db, loaded);
+  const found = loaded.get(extension);
+  if (found) return found;
+  const pending = db.connect().then(async (conn) => {
+    try {
+      await conn.query(`INSTALL ${extension}; LOAD ${extension}`);
+    } finally {
+      await conn.close();
+    }
+  }).catch((err: unknown) => {
+    loaded.delete(extension);
+    const hint = loadFailureHint(String(err));
+    throw hint ? new Error(hint, { cause: err }) : err;
+  });
+  loaded.set(extension, pending);
+  return pending;
 };
 
 // The spatial extension is large, so it is loaded only for SQL that needs it, and on the error
