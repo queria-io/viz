@@ -43,6 +43,10 @@
     "./react": {
       "types": "./dist/react/index.d.ts",
       "default": "./dist/react/index.js"
+    },
+    "./fdl": {
+      "types": "./dist/fdl.d.ts",
+      "default": "./dist/fdl.js"
     }
   },
   "publishConfig": {
@@ -64,6 +68,8 @@
     "@uwdata/mosaic-spec": "0.35.1",
     "@uwdata/mosaic-sql": "0.35.1",
     "@uwdata/vgplot": "0.35.1",
+    "fdl-v2": "npm:@queria-io/fdl@0.35.0",
+    "squirreling": "0.17.17",
     "terra-draw": "1.42.1",
     "terra-draw-maplibre-gl-adapter": "1.5.0"
   },

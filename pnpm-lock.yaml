@@ -35,6 +35,12 @@ importers:
       '@uwdata/vgplot':
         specifier: 0.35.1
         version: 0.35.1
+      fdl-v2:
+        specifier: npm:@queria-io/fdl@0.35.0
+        version: '@queria-io/fdl@0.35.0'
+      squirreling:
+        specifier: 0.17.17
+        version: 0.17.17
       terra-draw:
         specifier: 1.42.1
         version: 1.42.1
@@ -495,6 +501,10 @@ packages:
 
   '@queria-io/fdl@0.22.1':
     resolution: {integrity: sha512-Iyist/hpC52ZYgW5Q9AHJOGYFdfzBQDPvtC8O8DTUnfeKDp69UlX5Mj+WTYIP99415sG4nalBOl+vazMt/5vog==}
+    engines: {node: '>=20'}
+
+  '@queria-io/fdl@0.35.0':
+    resolution: {integrity: sha512-/NenddRiU9OPlVQmj9eMygD3mW4KvsCXpKZMaeNasi97nBkERiUtH8Zle6Gt4OPVAS274HAorune3D9HDg8E9Q==}
     engines: {node: '>=20'}
 
   '@rolldown/pluginutils@1.0.0-beta.27':
@@ -1393,6 +1403,9 @@ packages:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
 
+  squirreling@0.17.17:
+    resolution: {integrity: sha512-7wQ14JBZ98mBI4Bnqll2fKT16Gp6Vb+aqJsYnTt6p9pKPx52lzzTYYKrFbG3rgVGZdCysU8Ds2u9+6AJsMhrQA==}
+
   stackback@0.0.2:
     resolution: {integrity: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==}
 
@@ -2017,6 +2030,11 @@ snapshots:
   '@probe.gl/stats@4.1.2': {}
 
   '@queria-io/fdl@0.22.1':
+    dependencies:
+      fzstd: 0.1.1
+      hyparquet: 1.32.0
+
+  '@queria-io/fdl@0.35.0':
     dependencies:
       fzstd: 0.1.1
       hyparquet: 1.32.0
@@ -2943,6 +2961,8 @@ snapshots:
   siginfo@2.0.0: {}
 
   source-map-js@1.2.2: {}
+
+  squirreling@0.17.17: {}
 
   stackback@0.0.2: {}
 

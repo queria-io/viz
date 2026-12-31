@@ -1,0 +1,162 @@
+import type { Connection, Dataset } from "../client.js";
+import type { Tables, Rows, Types } from "./types.js";
+import { typed, schemaOf } from "./schema.js";
+import { encode } from "./arrow-types.js";
+import { describeQuery, runSQL, statements } from "./dialect.js";
+
+export type Materialized = {
+  tables: Record<string, { rows: Rows; columns: string[]; types: Types }>;
+  sources?: Dataset[];
+};
+export type Trace = { sql: string; schema: string; error?: string; rows?: number; reused?: boolean };
+export type Options = {
+  signal?: AbortSignal;
+  observe?: (event: Trace) => void;
+  onResult?: (event: Trace, rows: Rows, columns: string[], types: Types) => void;
+};
+export type SqlConnection = Pick<Connection, "arrow" | "sources"> & { dispose(): void };
+
+function memory(rows: Rows, columns: string[], types: Types): Tables[string] {
+  if (rows.length) return typed(rows, types);
+  return {
+    columns,
+    types,
+    numRows: 0,
+    scan: () => ({ appliedWhere: false, appliedLimitOffset: false, async *rows() {} }),
+  };
+}
+function describe(sql: string, tables: Tables, schema: string) {
+  const q = sql.slice(5).replace(/\s+GROUP BY ALL\s*$/i, "");
+  const pairs = describeQuery(/^SELECT /i.test(q) ? q : "SELECT * FROM " + q, tables, schema);
+  if (!pairs.length || pairs.some(([k, t]) => !k || !t)) throw Error("Unknown schema for " + sql);
+  const columns = ["column_name", "column_type", "null", "key", "default", "extra"];
+  return encode(
+    pairs.map(([column_name, column_type]) => ({
+      column_name,
+      column_type,
+      null: "YES",
+      key: null,
+      default: null,
+      extra: null,
+    })),
+    columns,
+    Object.fromEntries(columns.map((k) => [k, "VARCHAR"])),
+  );
+}
+
+/** A document schema owns its derived tables. The projected input tables are shared read-only. */
+export function sqlConnection(
+  { tables: inputs, sources = [] }: Materialized,
+  { observe, signal, onResult }: Options = {},
+): SqlConnection {
+  const raw: Tables = Object.create(null),
+    scopes = new Map<string, Tables>();
+  const quote = (id: string) => '"' + id.replaceAll('"', '""') + '"';
+  for (const [alias, { rows, columns, types }] of Object.entries(inputs)) {
+    if (alias in Object.prototype) throw Error("Reserved name");
+    raw[alias] = memory(rows, columns, types);
+  }
+  const aggregates = new WeakMap<Tables[string], string>();
+  let closed = false;
+  const arrow: SqlConnection["arrow"] = async (sql, { schema = "default" } = {}) => {
+    if (closed) throw Error("Connection disposed");
+    signal?.throwIfAborted();
+    const event: Trace = { sql, schema };
+    try {
+      if (!scopes.has(schema)) scopes.set(schema, { ...raw });
+      const tables = scopes.get(schema)!;
+      const run = (query: string) => runSQL(query, tables, schema, signal);
+      const invalidate = () => {
+        for (const k of Object.keys(tables)) if (aggregates.has(tables[k])) delete tables[k];
+      };
+      if (/^DESC /i.test(sql)) return describe(sql, tables, schema);
+      const pre = sql.match(
+        /^CREATE SCHEMA IF NOT EXISTS "(q_\w+)";\s*CREATE TABLE IF NOT EXISTS "\1"\."(preagg_\w+)" AS (SELECT [\s\S]*)$/,
+      );
+      if (!pre) {
+        const batch = statements(sql);
+        if (batch.length > 1) {
+          if (!batch.every((s) => /^CREATE (OR REPLACE )?(TEMP )?TABLE /i.test(s)))
+            throw Error("Only table creation batches are supported");
+          const saved = { ...tables };
+          try {
+            for (const part of batch) await arrow(part, { schema });
+          } catch (e) {
+            scopes.set(schema, saved);
+            throw e;
+          }
+          return new Uint8Array();
+        }
+        sql = batch[0] ?? "";
+      }
+      const typed = sql.match(/^CREATE OR REPLACE TABLE "([\w]+)" \((.*)\)$/i);
+      if (typed) {
+        const key = typed[1];
+        if (Object.hasOwn(raw, key) || key in Object.prototype) throw Error("Reserved name");
+        const cols = typed[2].split(/,\s*/).map((x) => {
+          const m = x.match(/^"([^"]+)"\s+(DOUBLE|FLOAT|INTEGER|BIGINT|VARCHAR|BOOLEAN)$/i);
+          if (!m) throw Error("Unsupported compute column " + x);
+          return [m[1], m[2].toUpperCase()];
+        });
+        invalidate();
+        tables[key] = memory(
+          [],
+          cols.map((c) => c[0]),
+          Object.fromEntries(cols),
+        );
+        return new Uint8Array();
+      }
+      const insert = sql.match(/^INSERT INTO "(\w+)" VALUES ([\s\S]+)$/i);
+      if (insert) {
+        const key = insert[1],
+          before = tables[key];
+        if (!Object.hasOwn(tables, key) || Object.hasOwn(raw, key)) throw Error("Invalid INSERT target");
+        const cols = Array.isArray(before) ? Object.keys(before[0]) : before.columns;
+        const rows = (await run("SELECT * FROM (VALUES " + insert[2] + ") AS v(" + cols.map(quote).join(",") + ")"))
+          .rows;
+        tables[key] = memory([...(Array.isArray(before) ? before : []), ...rows], cols, schemaOf(before));
+        invalidate();
+        return new Uint8Array();
+      }
+      const create = sql.match(
+        /^CREATE (?:OR REPLACE )?(?:TEMP )?TABLE (?:IF NOT EXISTS )?"?(\w+)"? AS ((?:SELECT|WITH)\s[\s\S]*)/i,
+      );
+      if (pre || create) {
+        if (pre && pre[1] !== schema) throw Error("Unexpected schema");
+        const name = pre ? pre[2] : create![1];
+        if (Object.hasOwn(raw, name) || name in Object.prototype) throw Error("Reserved name");
+        if (!pre) invalidate();
+        if (pre && Object.hasOwn(tables, name) && !aggregates.has(tables[name])) throw Error("Reserved aggregate name");
+        event.reused = Boolean(pre && aggregates.get(tables[name]) === pre[3]);
+        if (!event.reused) {
+          const result = await run(pre ? pre[3] : create![2]);
+          tables[name] = memory(result.rows, result.columns, result.types);
+          if (pre) aggregates.set(tables[name], pre[3]);
+        }
+        event.rows = Array.isArray(tables[name]) ? tables[name].length : 0;
+        return new Uint8Array();
+      }
+      if (!/^\s*(SELECT|WITH)\s/i.test(sql)) throw Error("Unsupported SQL: " + sql.slice(0, 55));
+      const result = await run(sql);
+      event.rows = result.rows.length;
+      onResult?.(event, result.rows, result.columns, result.types);
+      return encode(result.rows, result.columns, result.types);
+    } catch (e) {
+      event.error = String(e);
+      throw e;
+    } finally {
+      observe?.(event);
+    }
+  };
+  return {
+    arrow,
+    async sources() {
+      return structuredClone(sources);
+    },
+    dispose() {
+      closed = true;
+      scopes.clear();
+      for (const name of Object.keys(raw)) delete raw[name];
+    },
+  };
+}

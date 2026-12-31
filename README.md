@@ -141,6 +141,36 @@ To read datasets that are not public, pass a data token (`qd_...`) or a function
 
 Under each table and number that ran SQL, a folded "SQL" section shows the query and links to queria.io, where readers can rerun and change it without signing in, and save it as a report. In JavaScript, `await q.shareUrl(sql)` returns the link. Without a connection, `shareLink(sharePayload(sql, [{ alias: "e_gov", qualifiedName: "queria/e_gov" }]))` makes the same URL. Write each table as one SQL statement, with its steps as `WITH` clauses, so the link carries everything needed to reproduce it.
 
+## Rendering public FDL v2 tables with Squirreling
+
+Use the experimental `@queria-io/viz/fdl` entry to run chart SQL locally without starting DuckDB WASM. Each input names an exact release and a table. SQL refers to that table by its alias.
+
+```ts
+import { renderDoc } from "@queria-io/viz"
+import { fdlConnection } from "@queria-io/viz/fdl"
+
+const connection = await fdlConnection([{
+  handle: "queria", dataset: "lg_code", version: "1.2.0",
+  table: "main.mart_lg_code", alias: "areas", columns: ["pref_code"],
+}])
+const view = await renderDoc(element, {
+  data: { counts: { type: "table", query: "SELECT pref_code, COUNT(*) AS n FROM areas GROUP BY pref_code" } },
+  blocks: [{ id: "counts", type: "spec", spec: {
+    plot: [{ mark: "barY", data: { from: "counts" }, x: "pref_code", y: "n" }],
+  } }],
+}, { connection })
+await view.settled()
+
+// On unmount
+view.finalize()
+connection.dispose()
+```
+
+- Pass `commit` to verify the resolved release. Use one version per dataset. Supply `attribution` with the source title, page URL (`page_url`) and licenses before publishing. The adapter reports all declared sources.
+- Projected rows are loaded into memory before chart SQL runs. An input's optional `limit` truncates that input before any filtering or aggregation. Use small tables and select only the columns needed.
+- The connection provides `arrow` and `sources` for rendering. It supports a subset of SQL, including grouped queries, joins and the temporary tables used by linked views. Use the default connection for DuckDB-specific SQL and spatial extensions.
+- Use explicit aliases and order rows with `ORDER BY` when order matters. DECIMAL calculations use floating point. Unsafe integer inputs and unsupported nested column types are rejected. Use a different connection when exact decimal arithmetic is required.
+
 ## Tables
 
 A table is Mosaic's table input in a document: `{"input": "table", "from": "lp"}`, with Mosaic's options (`columns`, `filterBy`, `height`, `width`, `align`, `as`, and in JavaScript `format`, whose functions replace Queria's text for their columns). Rows are fetched as they scroll into view, and a click on a column header sorts by that column (again for descending). There is no `limit`: to show only the first rows, write `LIMIT` in the query of the data the table reads.
