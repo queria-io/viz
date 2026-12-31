@@ -1,3 +1,4 @@
+import { ViewerSelections } from "./runtime-selection.js";
 import type { Connection, Dataset } from "./client.js";
 import { sqlConnection } from "./sql/connection.js";
 import { recordedTable } from "./runtime-table.js";
@@ -19,7 +20,7 @@ export type ViewerOptions = {
  */
 export function viewerConnection({ sources = [], signal }: ViewerOptions = {}): ViewerConnection {
   signal?.throwIfAborted();
-  const connection = sqlConnection({ tables: {}, sources: structuredClone([...sources]) }, { signal, castDecimalToDouble: false });
+  const connection = sqlConnection({ tables: {}, sources: structuredClone([...sources]) }, { signal, castDecimalToDouble: false, selections: new ViewerSelections() });
   const dispose = () => {
     signal?.removeEventListener("abort", dispose);
     connection.dispose();

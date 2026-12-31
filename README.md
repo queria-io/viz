@@ -77,6 +77,8 @@ Use one connection per embed. For direct queries, call `await connection.loadTab
 
 Supported values include text, booleans, safe integers, floating-point values, day dates, timestamps and decimals with safe unscaled integers that round-trip through the SQL engine. Unsupported types and inexact values raise errors.
 
+When a selection changes, the viewer can reuse the most recent counts grouped and sorted by an integer column on the same loaded table (up to 4,096 groups). It also filters simple numeric projections with integer `IN` lists directly in memory. Replacing a table invalidates its cached counts. Other queries use the regular SQL execution path.
+
 ## Datasets
 
 Declare every dataset the SQL reads by its fully qualified name (`handle/name`). In SQL, refer to it by the last part of the name, as in `e_stat.<schema>.<table>`. To read two datasets with the same name, give them aliases: `{ a: "alice/e_stat", b: "bob/e_stat" }`.
