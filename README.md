@@ -8,7 +8,7 @@ This package is in 0.x. Breaking changes can happen in any release until 1.0.
 
 Declare every dataset the SQL reads by its fully qualified name (`handle/name`). In SQL, refer to it by the last part of the name, as in `e_stat.<schema>.<table>`. To read two datasets with the same name, give them aliases: `{ a: "alice/e_stat", b: "bob/e_stat" }`.
 
-The default connection can join DuckLake and Iceberg datasets in one query. It uses the catalog URL from the API to choose DuckLake for `metadata.db` or Iceberg for `/rest`. DuckDB WASM loads each extension on first use. Only DuckLake datasets load the legacy FDL reader. When the snapshot lists no views, the reader skips dependencies used to build or test that dataset. Snapshots with views keep their pinned dependencies. Recorded answers track the version in `?v=` or `/rest/<commit>`.
+The default connection can join DuckLake and Iceberg datasets in one query. It uses the catalog URL from the API to choose DuckLake for `metadata.db` or Iceberg for `/rest`. On first use, viz downloads the required DuckDB WASM extensions in parallel. Both catalogs use parquet and httpfs. DuckLake adds ducklake, and Iceberg adds iceberg and avro. A join shares the common downloads. Only DuckLake datasets load the legacy FDL reader. When the snapshot lists no views, the reader skips dependencies used to build or test that dataset. Snapshots with views keep their pinned dependencies. Recorded answers track the version in `?v=` or `/rest/<commit>`.
 
 ## Documents with linked views
 
@@ -188,6 +188,8 @@ Pages with a Content Security Policy, such as apps inside AI chats, must allow t
 - `connect-src`: `https://api.queria.io`, `https://data.queria.io` (the declared datasets), `https://maps.queria.io` (maps), `https://cyberjapandata.gsi.go.jp` (maps with `"basemap": "photo"`), `https://extensions.duckdb.org`, `https://cdn.jsdelivr.net` (DuckDB WASM)
 - `style-src`: `https://cdn.jsdelivr.net` (maplibre-gl's CSS, for maps)
 - `img-src`: `data:` and `blob:` (for maps)
+
+For parallel extension downloads, the worker reads the downloaded files through temporary blob URLs. If `connect-src` blocks `blob:`, DuckDB can still fetch the extensions directly, which may download them again.
 
 Where the page cannot run SQL, or cannot reach any of these hosts, `renderDoc(el, doc, { recorded })` without a connection draws a document, its tables included, from its recorded answers; show the sources and licenses of the datasets yourself.
 
