@@ -1,125 +1,101 @@
-import { httpStore, open, tableFiles, readRows, openParquet, type Version } from "fdl-v2";
-import type { Dataset } from "./client.js";
+import { connect, type Fetch } from "@queria-io/fdl";
+import type { Dataset, Connection } from "./client.js";
 import { icebergType } from "./fdl/schema.js";
-import { sqlConnection, type Options, type Materialized, type SqlConnection } from "./fdl/connection.js";
-import type { Rows } from "./fdl/types.js";
-
-export { sqlConnection, type SqlConnection, type Materialized, type Options };
+import { sqlConnection } from "./fdl/connection.js";
 
 export type Input = {
   alias: string;
-  handle?: string;
+  /** Fully qualified name, e.g. "queria/lg_code". */
   dataset: string;
   version: string;
   commit?: string;
   table: string;
   columns?: string[];
-  /** Maximum number of live rows loaded, before running any chart SQL. */
-  limit?: number;
-  /** Attribution for the source, including any required licenses. */
+  /** Reject the connection if this input exceeds the bound. No partial tables. */
+  maxRows?: number;
   attribution?: Pick<Dataset, "title" | "page_url" | "licenses">;
 };
+export type FdlOptions = { signal?: AbortSignal };
+export type SqlConnection = Pick<Connection, "arrow" | "sources"> & { dispose(): void };
 
-type Field = { name: string; type: string; required: boolean };
-export type FdlOptions = Options & {
-  onLoad?: (alias: string, rows: Rows, fields: Field[]) => void;
-  materialized?: Materialized;
-};
+const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+type Schema = { "schema-id": number; fields: { name: string; type: unknown }[] };
 
-/** Resolve each exact public release once and materialize only the requested columns. */
-export async function fdlConnection(inputs: readonly Input[], options: FdlOptions = {}): Promise<SqlConnection> {
-  const { signal, materialized } = options;
+// FDL 0.36 exposes names but no types on SqlResult. Reuse the Iceberg REST
+// response from its fetch hook, including for empty and all-null columns.
+async function openDataset(input: Input, signal?: AbortSignal) {
+  const schemas = new Map<string, Schema>();
+  const request: Fetch = async (url, init) => {
+    const response = await fetch(url, { ...init, signal: signal ?? init?.signal });
+    const table = /\/namespaces\/([\w-]+)\/tables\/([\w-]+)$/.exec(url);
+    if (table && response.ok) {
+      const { metadata } = await response.clone().json();
+      const schema = metadata?.schemas?.find((s: Schema) => s["schema-id"] === metadata["current-schema-id"]);
+      if (schema) schemas.set(table[1] + "." + table[2], schema);
+    }
+    return response;
+  };
+  const db = await connect("https://data.queria.io/datasets/" + input.dataset + "/", {
+    version: input.version, fetch: request,
+  });
+  return {db, schemas};
+}
+
+/** Resolve each exact public release once and read each projection with FDL SQL. */
+export async function fdlConnection(inputs: readonly Input[], {signal}: FdlOptions = {}): Promise<SqlConnection> {
   signal?.throwIfAborted();
-  const releases = new Map<string, string>();
-  const names = new Set(Object.keys(materialized?.tables ?? {}).map((k) => k.toLowerCase()));
-  for (const { alias, handle = "queria", dataset, version, table, limit } of inputs) {
-    if (
-      ![alias, handle, dataset].every((x) => typeof x === "string" && /^[\w-]+$/.test(x)) ||
-      alias in Object.prototype ||
-      names.has(alias.toLowerCase()) ||
-      !/^[\w-]+\.[\w-]+$/.test(table) ||
-      !/^\d+\.\d+\.\d+$/.test(version)
-    )
+  const releases = new Map<string,string>();
+  const names = new Set<string>();
+  for (const input of inputs) {
+    const { alias, dataset, version, table, columns, maxRows } = input;
+    if (typeof alias !== "string" || !/^[\w-]+$/.test(alias) || alias in Object.prototype ||
+        names.has(alias.toLowerCase()) || typeof dataset !== "string" || !/^[\w-]+\/[\w-]+$/.test(dataset) ||
+        !/^[\w-]+\.[\w-]+$/.test(table) || !/^\d+\.\d+\.\d+$/.test(version) ||
+        "handle" in input || "limit" in input)
       throw Error("Invalid or duplicate FDL table reference");
-    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw Error("Invalid row limit");
-    // Recorded documents index versions by dataset name.
-    const name = handle + "/" + dataset;
-    if (releases.has(name) && releases.get(name) !== version) throw Error("Conflicting versions for " + name);
-    releases.set(name, version);
+    if (columns !== undefined && (!Array.isArray(columns) || !columns.length ||
+        columns.some(k=>typeof k!=="string" || !k || k==="__proto__") || new Set(columns).size!==columns.length))
+      throw Error("Invalid projection for " + table);
+    if (maxRows !== undefined && (!Number.isSafeInteger(maxRows) || maxRows < 0 || maxRows >= Number.MAX_SAFE_INTEGER))
+      throw Error("Invalid maxRows");
+    if (releases.has(dataset) && releases.get(dataset) !== version) throw Error("Conflicting versions for " + dataset);
+    releases.set(dataset,version);
     names.add(alias.toLowerCase());
   }
 
-  const versions = new Map<string, Promise<Version>>();
-  const loaded = await Promise.all(
-    inputs.map(async (input) => {
-      const { alias, handle = "queria", dataset, version, table, limit = Infinity } = input;
-      const name = handle + "/" + dataset;
-      const root = "https://data.queria.io/datasets/" + name + "/";
-      const store = httpStore(root, { fetch: (url, init) => fetch(url, { ...init, signal }) });
-      const key = name + "@" + version;
-      if (!versions.has(key)) versions.set(key, open(store, version));
-      const release = await versions.get(key)!;
-      if (input.commit !== undefined && release.commit !== input.commit) throw Error("Unexpected commit for " + key);
-      const files = tableFiles(release, table);
-      if (!files) throw Error("Missing table " + table);
-      const resource = release.manifest.resources.find(
-        (r) => r["fdl:files"] && (r.name.includes(".") ? r.name : "main." + r.name) === table,
-      );
-      const fields = (resource?.schema?.fields ?? []).map((f) => ({
-        name: f.name ?? "",
-        type: f["fdl:type"],
-        required:
-          f.constraints != null &&
-          typeof f.constraints === "object" &&
-          "required" in f.constraints &&
-          f.constraints.required === true,
-      }));
-      const columns = input.columns ?? fields.map((f) => f.name);
-      if (!columns.length || new Set(columns).size !== columns.length) throw Error("Invalid projection for " + table);
-      const types = Object.fromEntries(
-        columns.map((k) => {
-          const field = fields.find((f) => f.name === k);
-          if (!k || !field || k === "__proto__") throw Error("Invalid column " + k);
-          return [k, icebergType(field.type)];
-        }),
-      );
-      const rows: Rows = [];
-      for (const file of files) {
-        if (rows.length >= limit) break;
-        signal?.throwIfAborted();
-        const parquet = await openParquet(store, file);
-        // A row range addresses physical rows. Account for deleted positions before slicing.
-        const rowEnd = Math.min(file.rows, limit - rows.length + (file.deletes?.rows ?? 0));
-        for (const row of await readRows(parquet, { columns, rowStart: 0, rowEnd })) {
-          if (rows.length >= limit) break;
-          for (const k of columns) {
-            const v = row[k];
-            if (typeof v === "bigint") {
-              if (!Number.isSafeInteger(Number(v))) throw RangeError("Unsafe integer in " + k);
-              row[k] = Number(v);
-            }
-          }
-          rows.push(row);
+  const datasets = new Map<string, ReturnType<typeof openDataset>>();
+  const loaded = await Promise.all(inputs.map(async input => {
+    const {alias, dataset, table, columns, maxRows} = input;
+    if (!datasets.has(dataset)) datasets.set(dataset,openDataset(input,signal));
+    const {db,schemas} = await datasets.get(dataset)!;
+    if (input.commit !== undefined && db.commit !== input.commit) throw Error("Unexpected commit for " + dataset);
+    const projection = columns?.map(quote).join(", ") ?? "*";
+    const bound = maxRows === undefined ? "" : " LIMIT " + (maxRows + 1);
+    const result = await db.query("SELECT " + projection + " FROM " + quote(table) + bound, {signal});
+    const rows = await result.toArray();
+    signal?.throwIfAborted();
+    if (maxRows !== undefined && rows.length > maxRows) throw RangeError(table + " exceeds maxRows (" + maxRows + ")");
+    const schema = schemas.get(table);
+    if (!schema) throw Error("Missing Iceberg schema for " + table);
+    const types = Object.fromEntries(result.columns.map(k => {
+      const field = schema.fields.find(f => f.name === k);
+      if (typeof field?.type !== "string" || k === "__proto__") throw Error("Unsupported column " + k);
+      return [k, icebergType(field.type)];
+    }));
+    for (const row of rows) {
+      for (const k of result.columns) {
+        const value = row[k];
+        if (typeof value === "bigint") {
+          if (!Number.isSafeInteger(Number(value))) throw RangeError("Unsafe integer in " + k);
+          row[k]=Number(value);
         }
       }
-      signal?.throwIfAborted();
-      options.onLoad?.(alias, rows, fields);
-      const source: Dataset = {
-        ...input.attribution,
-        qualified_name: name,
-        catalog_url: root + "rest/" + encodeURIComponent(release.commit) + "/?v=" + version,
-      };
-      return { alias, data: { rows, columns, types }, source };
-    }),
-  );
-  return sqlConnection(
-    {
-      tables: { ...materialized?.tables, ...Object.fromEntries(loaded.map((t) => [t.alias, t.data])) },
-      sources: [
-        ...(materialized?.sources ?? []),
-        ...new Map(loaded.map((t) => [t.source.catalog_url, t.source])).values(),
-      ],
-    },
-    options,
-  );
+    }
+    const source: Dataset = {...input.attribution, qualified_name:dataset, catalog_url:db.catalogUrl, versioned_catalog_url:db.catalogUrl};
+    return {alias,data:{rows,columns:[...result.columns],types},source};
+  }));
+  return sqlConnection({
+    tables:Object.fromEntries(loaded.map(t=>[t.alias,t.data])),
+    sources:[...new Map(loaded.map(t=>[t.source.qualified_name,t.source])).values()],
+  },{signal});
 }

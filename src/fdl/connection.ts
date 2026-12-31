@@ -8,12 +8,7 @@ export type Materialized = {
   tables: Record<string, { rows: Rows; columns: string[]; types: Types }>;
   sources?: Dataset[];
 };
-export type Trace = { sql: string; schema: string; error?: string; rows?: number; reused?: boolean };
-export type Options = {
-  signal?: AbortSignal;
-  observe?: (event: Trace) => void;
-  onResult?: (event: Trace, rows: Rows, columns: string[], types: Types) => void;
-};
+type Options = { signal?: AbortSignal };
 export type SqlConnection = Pick<Connection, "arrow" | "sources"> & { dispose(): void };
 
 function memory(rows: Rows, columns: string[], types: Types): Tables[string] {
@@ -47,7 +42,7 @@ function describe(sql: string, tables: Tables, schema: string) {
 /** A document schema owns its derived tables. The projected input tables are shared read-only. */
 export function sqlConnection(
   { tables: inputs, sources = [] }: Materialized,
-  { observe, signal, onResult }: Options = {},
+  { signal }: Options = {},
 ): SqlConnection {
   const raw: Tables = Object.create(null),
     scopes = new Map<string, Tables>();
@@ -61,8 +56,6 @@ export function sqlConnection(
   const arrow: SqlConnection["arrow"] = async (sql, { schema = "default" } = {}) => {
     if (closed) throw Error("Connection disposed");
     signal?.throwIfAborted();
-    const event: Trace = { sql, schema };
-    try {
       if (!scopes.has(schema)) scopes.set(schema, { ...raw });
       const tables = scopes.get(schema)!;
       const run = (query: string) => runSQL(query, tables, schema, signal);
@@ -127,26 +120,17 @@ export function sqlConnection(
         if (Object.hasOwn(raw, name) || name in Object.prototype) throw Error("Reserved name");
         if (!pre) invalidate();
         if (pre && Object.hasOwn(tables, name) && !aggregates.has(tables[name])) throw Error("Reserved aggregate name");
-        event.reused = Boolean(pre && aggregates.get(tables[name]) === pre[3]);
-        if (!event.reused) {
+        const reused = Boolean(pre && aggregates.get(tables[name]) === pre[3]);
+        if (!reused) {
           const result = await run(pre ? pre[3] : create![2]);
           tables[name] = memory(result.rows, result.columns, result.types);
           if (pre) aggregates.set(tables[name], pre[3]);
         }
-        event.rows = Array.isArray(tables[name]) ? tables[name].length : 0;
         return new Uint8Array();
       }
       if (!/^\s*(SELECT|WITH)\s/i.test(sql)) throw Error("Unsupported SQL: " + sql.slice(0, 55));
       const result = await run(sql);
-      event.rows = result.rows.length;
-      onResult?.(event, result.rows, result.columns, result.types);
       return encode(result.rows, result.columns, result.types);
-    } catch (e) {
-      event.error = String(e);
-      throw e;
-    } finally {
-      observe?.(event);
-    }
   };
   return {
     arrow,

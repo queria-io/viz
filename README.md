@@ -152,7 +152,7 @@ import { renderDoc } from "@queria-io/viz"
 import { fdlConnection } from "@queria-io/viz/fdl"
 
 const connection = await fdlConnection([{
-  handle: "queria", dataset: "lg_code", version: "1.2.0",
+  dataset: "queria/lg_code", version: "1.2.0",
   table: "main.mart_lg_code", alias: "areas", columns: ["pref_code"],
 }])
 const view = await renderDoc(element, {
@@ -169,9 +169,9 @@ connection.dispose()
 ```
 
 - Pass `commit` to verify the resolved release. Use one version per dataset. Supply `attribution` with the source title, page URL (`page_url`) and licenses before publishing. The adapter reports all declared sources.
-- Projected rows are loaded into memory before chart SQL runs. An input's optional `limit` truncates that input before any filtering or aggregation. Use small tables and select only the columns needed.
+- Projected rows are loaded into memory before chart SQL runs. Set `maxRows` per input to reject a larger table before aggregation. Use small tables and select only the columns needed.
 - The connection provides `arrow` and `sources` for rendering. It supports a subset of SQL, including grouped queries, joins and the temporary tables used by linked views. Use the default connection for DuckDB-specific SQL and spatial extensions.
-- Use explicit aliases and order rows with `ORDER BY` when order matters. DECIMAL calculations use floating point. Unsafe integer inputs and unsupported nested column types are rejected. Use a different connection when exact decimal arithmetic is required.
+- Use explicit aliases and order rows with `ORDER BY` when order matters. Unsupported DECIMAL calculations and comparisons throw rather than returning approximate results. Unsafe integer inputs and unsupported nested column types are rejected. Use a different connection when exact decimal arithmetic is required.
 
 ## Tables
 
