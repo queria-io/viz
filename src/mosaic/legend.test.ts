@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { cornerRect, emptyCorner } from "./legend.js";
+import { cornerRect, emptyCorner, placePlotLegends } from "./legend.js";
 
 const area = { left: 0, top: 0, right: 400, bottom: 200 };
 const size = { width: 100, height: 20 };
@@ -22,5 +23,19 @@ describe("emptyCorner", () => {
 describe("cornerRect", () => {
   it("keeps the legend inside the area", () => {
     expect(cornerRect(area, size, "bottom-right")).toEqual({ left: 296, top: 176, right: 396, bottom: 196 });
+  });
+});
+
+describe("placePlotLegends", () => {
+  it("takes away a legend Plot did not draw and keeps the others", async () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<div class="plot"><svg></svg><div class="legend">undefined</div><div class="legend"><span>A</span></div></div>';
+    const element = root.querySelector<HTMLElement>(".plot")!;
+    const legends = [...root.querySelectorAll<HTMLElement>(".legend")].map((el) => ({ legend: { element: el } }));
+    const plot = { element, legends, render: async () => {}, getAttribute: () => undefined };
+    Object.assign(element, { value: plot });
+    placePlotLegends(root);
+    await plot.render();
+    expect(root.textContent).toBe("A");
   });
 });

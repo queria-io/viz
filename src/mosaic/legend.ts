@@ -141,6 +141,13 @@ const layout = (plot: MosaicPlot, svg: SVGSVGElement, view: View, box: HTMLEleme
   leave(plot, 0);
 };
 
+/**
+ * Plot makes no legend when the figure has no scale for it, such as a column of CSS colors: Mosaic then writes the
+ * word "undefined" where the legend goes. Take that element away.
+ */
+const dropEmptyLegends = (plot: MosaicPlot): void =>
+  plot.legends?.forEach(({ legend }) => legend.element.childElementCount === 0 && legend.element.remove());
+
 /** Put the legends of a drawn plot over an empty corner of its plotting area, or above the figure. */
 const placeLegends = (plot: MosaicPlot): void => {
   watching.get(plot)?.disconnect();
@@ -197,6 +204,7 @@ export const placePlotLegends = (root: Element): void => {
     plot.render = async () => {
       await render();
       dropWarningMark(plot);
+      dropEmptyLegends(plot);
       placeLegends(plot);
     };
   });
