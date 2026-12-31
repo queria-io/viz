@@ -131,6 +131,21 @@ await renderDoc(el, {
 - `layout: "flow"` stacks the blocks; `layout: "grid"` places them on 12 columns by `place` (`x`, `y`, `w`, `h`, rows of 64px), or in one column, from the top row and left to right, when the element is narrower than 640px (`isNarrow(width)`), with figures and numbers on cards; `--queria-card`, `--queria-card-border` and `--queria-tab-accent` set the colors of the cards and tabs. A block's `description` is a line under its title that says what to read from it, and takes `:value[text]{...}` directives as text does. On a figure narrower than 480px, labels that would run into each other are left out, and long names on a y axis take two lines at any width. `reserve: (block) => px` leaves room under a block for a line the page adds. Text blocks show their Markdown as plain text unless `text` draws it.
 - `renderSpec(el, spec, options)` draws one spec with its own `data` and `params`. In HTML, `<queria-doc datasets="..." src="doc.json">`; in React, `<Doc doc={doc} />`.
 
+### Pre-aggregating linked views
+
+For repeated filters on a few keys, ask the renderer to group rows once per document load.
+
+```ts
+const view = await renderDoc(element, doc, { connection, preaggregate: true })
+await view.settled()
+```
+
+The planner keeps each leaf table's bar axes and outgoing relation keys, including composite keys. A region selection can still filter several tables, while a year selection only reaches tables linked by year. Shared dimension tables stay intact. The renderer combines sums, counts, minima and maxima across groups. Averages use the sum and non-null count, so groups of different sizes have the right weights.
+
+This option defaults to off. It targets static SQL tables with simple column names, single-mark `barX` or `barY` plots and KPIs. When a measure has no explicit axis label, the planner uses the original aggregate expression. Unsupported documents (such as detail tables, maps or custom SQL metrics) use the regular path. Recording and replay also use the regular path. To inspect the transformed document, call `preaggregateDoc(doc)` from the main or viewer entry point. It returns the original object when it skips planning.
+
+Grouping adds work at startup and can increase peak memory, especially with many distinct keys. It does not reduce the input a connection has to fetch. Regrouping can change floating-point rounding. Use numeric measures and check precision with your SQL engine.
+
 ### Chart tooltips
 
 Charts and maps show the same tooltip, and follow the same rules:

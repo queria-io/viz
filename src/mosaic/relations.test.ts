@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { clauseInterval, clausePoint, clausePoints, Selection, type Connector } from "@uwdata/mosaic-core";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { type Doc, renderDoc } from "./doc.js";
 import { clauseThrough, declaredThrough, edgesOf, followThrough, type Relation, throughTo, withThrough } from "./relations.js";
 
@@ -87,7 +87,7 @@ it("filters other data by a Selection of the document that an input makes on one
 const drawn: { finalize: () => void }[] = [];
 afterEach(() => drawn.splice(0).forEach((d) => d.finalize()));
 
-it("filters the views of other data in a document, and draws the chosen name once with a button that clears it", async () => {
+it.each([false, true])("filters linked views and clears a chip (preaggregate=%s)", async (preaggregate) => {
   const { tableToIPC, tableFromArrays } = await import("@uwdata/flechette");
   const asked: string[] = [];
   const connector = {
@@ -109,9 +109,10 @@ it("filters the views of other data in a document, and draws the chosen name onc
     ],
   };
   const el = document.createElement("div");
-  const view = await renderDoc(el, doc, { connector });
+  const view = await renderDoc(el, doc, { connector, preaggregate });
   drawn.push(view);
   await view.settled();
+  expect(asked.some((q) => q.includes("viz_sum_n"))).toBe(preaggregate);
   // Nothing is filtered before a click.
   expect(asked.filter((q) => /sum/i.test(q)).join()).not.toMatch(/WHERE/);
   const link = view.params.get("link_cities") as Selection;
@@ -124,4 +125,44 @@ it("filters the views of other data in a document, and draws the chosen name onc
   chips[0].click();
   await new Promise((done) => setTimeout(done, 50));
   expect((view.params.get("link_cities_to_ages") as Selection).clauses).toHaveLength(0);
+});
+
+it("skips unrelated updates and clears a previously linked source once", async () => {
+  const inner = Selection.crossfilter();
+  const outer = Selection.crossfilter();
+  const update = vi.spyOn(outer, "update");
+  followThrough(new Map([["s", inner], ["target", outer]]), edges, [{ name: "target", source: "s", from: "prices", to: "ages", reads: [] }]);
+  const click = async (field: string) => {
+    inner.update(clausePoint(field, "08220", { source }));
+    await new Promise((done) => setTimeout(done));
+  };
+  await click("use");
+  expect(update).not.toHaveBeenCalled();
+  await click("city_code");
+  expect(outer.clauses).toHaveLength(1);
+  await click("use");
+  expect(outer.clauses).toHaveLength(0);
+  inner.reset();
+  await new Promise((done) => setTimeout(done));
+  expect(update).toHaveBeenCalledTimes(2);
+});
+
+it("keeps weighted bar averages grouped by their axis", async () => {
+  const { tableToIPC, tableFromArrays } = await import("@uwdata/flechette");
+  const asked: string[] = [];
+  const connector = {
+    query: async ({ type, sql }: { type: string; sql: string }) => {
+      asked.push(sql);
+      if (type === "exec") return undefined;
+      const described = { column_name: ["city"], column_type: ["VARCHAR"], null: ["YES"] };
+      return tableToIPC(tableFromArrays(/^DESC/i.test(sql) ? described : { x: ["A"], y: [3] }), {});
+    },
+  } as unknown as Connector;
+  const view = await renderDoc(document.createElement("div"), {
+    data: { prices: { type: "table", query: "SELECT * FROM raw" } },
+    blocks: [{ type: "spec", id: "bar", spec: { plot: [{ mark: "barY", data: { from: "prices" }, x: "city", y: { avg: "n" } }] } }],
+  }, { connector, preaggregate: true });
+  drawn.push(view);
+  await view.settled();
+  expect(asked.join("\n")).toMatch(/nullif.*GROUP BY/i);
 });
