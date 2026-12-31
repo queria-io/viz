@@ -89,6 +89,14 @@ export const numericFunctions: Record<string, UserDefinedFunction> = {
       if (op === "*") return numberOf(fixed(a, x) * fixed(b, y), x + y);
       const m = fixed(a, s),
         n = fixed(b, s);
+      switch (op) {
+        case "=": return m === n;
+        case "!=": case "<>": return m !== n;
+        case "<": return m < n;
+        case "<=": return m <= n;
+        case ">": return m > n;
+        case ">=": return m >= n;
+      }
       if (op === "%" && !n) return null;
       return numberOf(op === "+" ? m + n : op === "-" ? m - n : m % n, s);
     },
@@ -134,7 +142,7 @@ export function numericExpression(e: ExprNode, types: (string | undefined)[], fl
   if (e.type === "binary") {
     if (types.includes("VARCHAR")) throw Error("Unsupported DECIMAL coercion");
     if (types.includes("DOUBLE") || types.includes("FLOAT")) return;
-    if (["+", "-", "*", "%"].includes(e.op))
+    if (["+", "-", "*", "%", "=", "!=", "<>", "<", "<=", ">", ">="].includes(e.op))
       return call("__viz_fixed", e.left, e.right, literal(types[0] ?? null), literal(types[1] ?? null), literal(e.op));
   }
   if (e.type === "function") {

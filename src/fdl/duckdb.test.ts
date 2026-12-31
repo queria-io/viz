@@ -19,6 +19,7 @@ it("matches DuckDB for integer casts, NULL concatenation and decimal predicates"
       "SELECT concat(NULL,'a',NULL,'b') AS a, concat(NULL,NULL) AS b, 'a'||NULL AS c",
       "SELECT n::INT AS i, concat(s,NULL,'!') AS label FROM (VALUES (2.5,'hi'),(-3.5,NULL)) AS t(n,s) ORDER BY i",
       "SELECT 0.1+0.2=0.3 AS a, 1.2-1.1=0.1 AS b, 0.1*0.2=0.02 AS c",
+      "SELECT -0.12 < -0.1 AS a, 0.10 >= 0.1 AS b, 0.11 <> 0.110 AS c, 0.2 > NULL AS d",
       "SELECT round(1.005,2)=1.01 AS p, round(-1.005,2)=-1.01 AS n",
       "SELECT sum(n)=0.3 AS ok FROM (VALUES (0.1),(0.2),(NULL)) AS t(n)",
       "SELECT id FROM (VALUES (1,0.1),(2,0.2)) AS t(id,n) WHERE n+0.1=0.3",
