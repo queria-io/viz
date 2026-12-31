@@ -133,12 +133,13 @@ export function project(ast: Statement, { tables, query }: { tables: Tables; que
 
     // Type-check each expression before lowering it to the corresponding scalar
     // function. A sum used directly by division is converted to DOUBLE in DuckDB.
+    const grouped = node.groupBy.length > 0;
     function expr(e?: ExprNode): Hint { return infer(e, false); }
     function infer(e: ExprNode | undefined, floating: boolean): Hint {
       if (!e) return;
       function lower(types: Hint[]) {
         if (!execute || !e) return;
-        const replacement = numericExpression(e, types, floating);
+        const replacement = numericExpression(e, types, floating, grouped);
         if (replacement) {
           for (const key of Object.keys(e)) Reflect.deleteProperty(e, key);
           Object.assign(e, replacement);
@@ -174,7 +175,10 @@ export function project(ast: Statement, { tables, query }: { tables: Tables; que
         }
         case "binary": {
           const left = infer(e.left, e.op === "/"), right = infer(e.right, e.op === "/");
-          if (e.op === "||") return "VARCHAR";
+          if (e.op === "||") {
+            lower([left, right]);
+            return "VARCHAR";
+          }
           if (e.op === "/") return "DOUBLE";
           const { op } = e;
           lower([left, right]);

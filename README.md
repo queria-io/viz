@@ -171,7 +171,7 @@ connection.dispose()
 - Pass `commit` to verify the resolved release. Use one version per dataset. Supply `attribution` with the source title, page URL (`page_url`) and licenses before publishing. The adapter reports all declared sources.
 - Projected rows are loaded into memory before chart SQL runs. Set `maxRows` per input to reject a larger table before aggregation. Use small tables and select only the columns needed.
 - The connection provides `arrow` and `sources` for rendering. It supports a subset of SQL, including grouped queries, joins and the temporary tables used by linked views. Use the default connection for DuckDB-specific SQL and spatial extensions.
-- Use explicit aliases and order rows with `ORDER BY` when order matters. DECIMAL inputs must round-trip through the engine without losing digits. Fixed-point arithmetic and comparisons use scaled integers. Unsupported operations such as AVG on DECIMAL throw. Division follows DuckDB and produces DOUBLE. SUM on DECIMAL buffers each group. Unsafe integer inputs and unsupported nested column types are rejected. Use a different connection when exact decimal arithmetic is required.
+- Use explicit aliases and order rows with `ORDER BY` when order matters. DECIMAL inputs must round-trip through the engine without losing digits. Fixed-point arithmetic and comparisons use scaled integers. Casting DECIMAL to VARCHAR and concatenating with `concat` or `||` preserve the scale. AVG accumulates an exact scaled sum and returns a DOUBLE mean over non-null values. Division also produces DOUBLE. SUM and AVG on DECIMAL buffer each group. Unsafe integer inputs and unsupported nested column types are rejected. Use a different connection when exact decimal arithmetic is required.
 
 ## Tables
 

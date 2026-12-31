@@ -73,6 +73,17 @@ function integer(value: SqlPrimitive, target: SqlPrimitive, source: SqlPrimitive
 export const numericFunctions: Record<string, UserDefinedFunction> = {
   __viz_integer: { arguments: { min: 4, max: 4 }, apply: integer },
   __viz_concat: { arguments: { min: 1 }, apply: (...values) => values.join("") },
+  __viz_decimal_text: {
+    arguments: { min: 2, max: 2 },
+    apply(value, type) {
+      if (value == null) return null;
+      const scale = scaleOf(type);
+      const n = fixed(value, scale);
+      if (!scale) return String(n);
+      const digits = String(n < 0n ? -n : n).padStart(scale + 1, "0");
+      return (n < 0n ? "-" : "") + digits.slice(0, -scale) + "." + digits.slice(-scale);
+    },
+  },
   __viz_round: {
     arguments: { min: 3, max: 3 },
     apply(value, type, digits) {
@@ -103,7 +114,7 @@ export const numericFunctions: Record<string, UserDefinedFunction> = {
   },
   __viz_sum: {
     arguments: { min: 3, max: 3 },
-    apply(values, type, floating) {
+    apply(values, type, result) {
       if (!Array.isArray(values)) return null;
       const scale = scaleOf(type);
       let total = 0n,
@@ -114,13 +125,17 @@ export const numericFunctions: Record<string, UserDefinedFunction> = {
           count++;
         }
       if (!count) return null;
-      if (floating) return Number(total + "e-" + scale);
+      // DuckDB WASM scales the count for grouped AVG, but converts the sum
+      // to DOUBLE first for global AVG. The last bit can differ (0.7 / 3).
+      if (result === "groupedAvg") return Number(total) / Number(BigInt(count) * 10n ** BigInt(scale));
+      if (result === "avg") return Number(total + "e-" + scale) / count;
+      if (result === "double") return Number(total + "e-" + scale);
       return numberOf(total, scale);
     },
   },
 };
 
-export function numericExpression(e: ExprNode, types: (string | undefined)[], floating: boolean) {
+export function numericExpression(e: ExprNode, types: (string | undefined)[], floating: boolean, grouped: boolean) {
   const literal = (value: SqlPrimitive): ExprNode => ({
     type: "literal",
     value,
@@ -137,9 +152,16 @@ export function numericExpression(e: ExprNode, types: (string | undefined)[], fl
   if (e.type === "cast" && ["INT", "INTEGER", "BIGINT"].includes(e.toType)) {
     return call("__viz_integer", e.expr, literal(e.toType), literal(types[0] ?? null), literal(!!e.tryCast));
   }
-  if (e.type === "function" && e.funcName.toUpperCase() === "CONCAT") return call("__viz_concat", ...e.args);
+  const asText = (arg: ExprNode, index: number) => {
+    const type = types[index];
+    return type && decimalType(type) ? call("__viz_decimal_text", arg, literal(type)) : arg;
+  };
+  if (e.type === "function" && e.funcName.toUpperCase() === "CONCAT") return call("__viz_concat", ...e.args.map(asText));
   if (!types.some(decimalType)) return;
+  if (e.type === "cast" && ["VARCHAR", "STRING", "TEXT"].includes(e.toType)) return asText(e.expr, 0);
   if (e.type === "binary") {
+    // Leave NULL propagation to the original operator.
+    if (e.op === "||") return { ...e, left: asText(e.left, 0), right: asText(e.right, 1) };
     if (types.includes("VARCHAR")) throw Error("Unsupported DECIMAL coercion");
     if (types.includes("DOUBLE") || types.includes("FLOAT")) return;
     if (["+", "-", "*", "%", "=", "!=", "<>", "<", "<=", ">", ">="].includes(e.op))
@@ -148,8 +170,10 @@ export function numericExpression(e: ExprNode, types: (string | undefined)[], fl
   if (e.type === "function") {
     if (e.funcName.toUpperCase() === "ROUND" && decimalType(types[0]))
       return call("__viz_round", e.args[0], literal(types[0]!), e.args[1] ?? literal(0));
-    if (e.funcName.toUpperCase() === "SUM")
-      return call("__viz_sum", { ...e, funcName: "LIST" }, literal(types[0] ?? null), literal(floating));
-    if (e.funcName.toUpperCase() === "AVG") throw Error("Unsupported DECIMAL average");
+    const fn = e.funcName.toUpperCase();
+    if (fn === "SUM" || fn === "AVG") {
+      const result = fn === "AVG" ? (grouped ? "groupedAvg" : "avg") : floating ? "double" : "decimal";
+      return call("__viz_sum", { ...e, funcName: "LIST" }, literal(types[0] ?? null), literal(result));
+    }
   }
 }

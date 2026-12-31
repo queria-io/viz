@@ -17,6 +17,13 @@ it("matches DuckDB for integer casts, NULL concatenation and decimal predicates"
       "SELECT CAST(2.5::DOUBLE AS INT) AS a, CAST(-2.5::DOUBLE AS INT) AS b, CAST(3.5::FLOAT AS INT) AS c",
       "SELECT CAST('2.5' AS BIGINT) AS a, CAST('-2.5' AS BIGINT) AS b, CAST(NULL AS INT) AS c",
       "SELECT concat(NULL,'a',NULL,'b') AS a, concat(NULL,NULL) AS b, 'a'||NULL AS c",
+      "SELECT CAST(0.10 AS VARCHAR) AS a, concat('x', -0.10, NULL, 1.00) AS b, 'x'||0.10||'y' AS c",
+      "SELECT CAST(0.000000010 AS VARCHAR) AS tiny, CAST(-12.00 AS VARCHAR) AS negative, 0.10||NULL AS missing",
+      "SELECT n::VARCHAR AS a, concat(n,'!') AS b, n||'!' AS c FROM (VALUES (0.10),(0.2),(NULL)) t(n) ORDER BY n",
+      "SELECT AVG(n) AS n FROM (VALUES (0.1),(0.2)) AS t(n)",
+      "SELECT avg(n) AS a FROM (VALUES (0.1),(0.2),(0.4),(NULL)) t(n)",
+      "SELECT k, avg(n) AS a FROM (VALUES (1,0.1),(1,0.2),(1,0.4),(1,NULL),(2,NULL)) t(k,n) GROUP BY k ORDER BY k",
+      "SELECT avg(n) AS a FROM (VALUES (0.10)) t(n) WHERE n > 1",
       "SELECT n::INT AS i, concat(s,NULL,'!') AS label FROM (VALUES (2.5,'hi'),(-3.5,NULL)) AS t(n,s) ORDER BY i",
       "SELECT 0.1+0.2=0.3 AS a, 1.2-1.1=0.1 AS b, 0.1*0.2=0.02 AS c",
       "SELECT -0.12 < -0.1 AS a, 0.10 >= 0.1 AS b, 0.11 <> 0.110 AS c, 0.2 > NULL AS d",
@@ -48,7 +55,6 @@ it("rejects decimal operations with no lossless execution path", async () => {
     "SELECT 0.10000000000000001 + 1 AS n",
     "SELECT 1 AS n WHERE 1.0000000000000001=1",
     "SELECT * FROM (VALUES (0.10000000000000001)) AS t(n)",
-    "SELECT AVG(n) AS n FROM (VALUES (0.1),(0.2)) AS t(n)",
     "SELECT 9007199254740991.0 + 0.1 AS n",
   ])
     await expect(db.arrow(sql), sql).rejects.toThrow(/DECIMAL/);
