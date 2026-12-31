@@ -47,3 +47,33 @@ it("shares a map loader within a document and leaves a newer document intact", a
     current.finalize();
   }
 });
+
+it.each(["throw", "reject"])("isolates a map loader failure (%s) to the affected views", async (mode) => {
+  const el = document.createElement("div");
+  const error = new Error("Map module unavailable");
+  const onError = vi.fn();
+  const loadMap = vi.fn(() => {
+    if (mode === "throw") throw error;
+    return Promise.reject(error);
+  });
+  const chart = { plot: [{ mark: "barY", data: [{ city: "A", n: 7 }], x: "city", y: "n" }] };
+  const view = await renderDoc(el, {
+    blocks: [
+      { type: "spec", id: "map", spec: map },
+      { type: "spec", id: "mixed", spec: { hconcat: [map, chart] } },
+      { type: "spec", id: "chart", spec: chart },
+    ],
+  }, { loadMap, onError });
+  try {
+    await view.settled();
+    expect(loadMap).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+    expect([...el.querySelectorAll(".queria-error")].map((e) => e.textContent)).toEqual([error.message, error.message]);
+    for (const id of ["mixed", "chart"]) {
+      expect(el.querySelectorAll(`[data-block="${id}"] g[aria-label="bar"] rect`)).toHaveLength(1);
+    }
+    expect(el.querySelector('[data-block="chart"] .queria-error')).toBeNull();
+  } finally {
+    view.finalize();
+  }
+});

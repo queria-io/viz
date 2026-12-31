@@ -1,5 +1,6 @@
 // Documents of version 3: Mosaic's data and params shared by blocks laid out in reading order or on a grid.
 import { preaggregateDoc } from "./preaggregate.js";
+import { checkFeatures } from "./features.js";
 import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
 import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
@@ -91,7 +92,7 @@ export type RenderDocOptions = {
   mapKey?: string;
   /** The functions data of type "compute" and the maps' search boxes call, by name */
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
-  /** Called when a plot cannot draw its rows, or the data cannot be made. The blocks show the error in their place. */
+  /** Called when maps cannot load, a plot cannot draw its rows, or the data cannot be made. The blocks show the error in their place. */
   onError?: (error: unknown) => void;
 };
 
@@ -355,6 +356,22 @@ const hasMap = (s: unknown): boolean => {
     [spec.hconcat, spec.vconcat].some((children) => Array.isArray(children) && children.some(hasMap));
 };
 
+// A loader is shared, but each map needs its own element, even within a concatenated view.
+const mapRenderer = async ({ loadMap, onError }: RenderDocOptions) => {
+  if (!loadMap) return;
+  try {
+    return (await loadMap()).queriaMap;
+  } catch (error) {
+    onError?.(error);
+    const { showError } = await import("./fit.js");
+    return () => {
+      const el = div();
+      showError(el, error);
+      return el;
+    };
+  }
+};
+
 /**
  * Draw a document into an element. Its data become tables in DuckDB once, and its blocks are drawn by one Mosaic
  * coordinator, so a selection in one block filters the others. With `recorded`, recorded queries are answered without
@@ -362,6 +379,7 @@ const hasMap = (s: unknown): boolean => {
  */
 export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
   if (options.preaggregate && !options.recorded && !options.record) source = preaggregateDoc(source);
+  checkFeatures(source);
   const edges = edgesOf(source.relations, source.data);
   const needsMap = source.blocks.some((block) => block.type === "spec" && hasMap(block.spec));
   if (needsMap && !options.loadMap) throw new Error("Map documents need loadMap: () => import('@queria-io/viz/mosaic-map')");
@@ -458,10 +476,10 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   const recorder = options.record ? recordingConnector(base) : undefined;
   const connector = recorder ?? base;
   // Only wait after layout has claimed its own root. A later render may replace it.
-  const [{ startDoc }, maps] = await Promise.all([import("./render.js"), needsMap ? options.loadMap?.() : undefined]);
+  const [{ startDoc }, renderMap] = await Promise.all([import("./render.js"), needsMap ? mapRenderer(options) : undefined]);
   const wholes = wholesOf(doc.blocks, links, doc.params, through);
   const drawn = startDoc(data, wholes.params, {
-    renderMap: maps?.queriaMap,
+    renderMap,
     behind: wholes.behind,
     edges,
     through,
