@@ -1,4 +1,5 @@
 // Documents of version 3: Mosaic's data and params shared by blocks laid out in reading order or on a grid.
+import { preaggregateDoc } from "./preaggregate.js";
 import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
 import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
@@ -53,6 +54,8 @@ export type Doc = {
 };
 
 export type RenderDocOptions = {
+  /** Group eligible static tables by chart axes and relation keys before rendering. */
+  preaggregate?: boolean;
   /** Loaded once per document containing maps. The main entry supplies this by default. */
   loadMap?: () => Promise<Pick<typeof import("../mosaic-map/map.js"), "queriaMap">>;
   /** Runs the SQL. Needed unless every query has a recorded answer, or the marks are given their rows. */
@@ -358,6 +361,7 @@ const hasMap = (s: unknown): boolean => {
  * DuckDB; the others go to the connection.
  */
 export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
+  if (options.preaggregate && !options.recorded && !options.record) source = preaggregateDoc(source);
   const edges = edgesOf(source.relations, source.data);
   const needsMap = source.blocks.some((block) => block.type === "spec" && hasMap(block.spec));
   if (needsMap && !options.loadMap) throw new Error("Map documents need loadMap: () => import('@queria-io/viz/mosaic-map')");
