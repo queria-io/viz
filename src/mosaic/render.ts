@@ -14,7 +14,7 @@ import { astToDOM, parseSpec } from "@uwdata/mosaic-spec";
 import { createAPIContext } from "@uwdata/vgplot";
 import type { Tone } from "../render/look.js";
 import { type Theme, themeOf } from "../render/themes.js";
-import { queriaMap, type MapContext, type MapOptions, type SearchFn } from "../mosaic-map/map.js";
+import type { queriaMap, MapContext, MapOptions, SearchFn } from "../mosaic-map/map.js";
 import { queriaTable, type TableOptions } from "./table.js";
 import { queriaKpi, queriaValue, type KpiOptions } from "./kpi.js";
 import type { ValueOptions } from "./value.js";
@@ -44,6 +44,7 @@ type Spec = Record<string, unknown>;
 const INPUTS = new Set(["menu", "search", "slider", "range", "table", "queriaMap", "kpi", "value"]);
 
 export type DrawOptions = {
+  renderMap?: typeof queriaMap;
   connector: Connector;
   /** The schema of the tables Mosaic creates, so that documents on one page keep their tables apart. */
   schema: string;
@@ -124,10 +125,11 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   const coordinator = new Coordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
   const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
+  const { renderMap } = options;
   const api = createAPIContext({
     coordinator,
     extensions: {
-      queriaMap: (o: MapOptions) => queriaMap(coordinator, ctx, o),
+      ...(renderMap && { queriaMap: (o: MapOptions) => renderMap(coordinator, ctx, o) }),
       table: (o: TableOptions) => queriaTable(coordinator, o, options.locale),
       kpi: (o: KpiOptions) => queriaKpi(coordinator, o, options.locale, active),
       value: (o: ValueOptions) => queriaValue(coordinator, o, options.locale, active),

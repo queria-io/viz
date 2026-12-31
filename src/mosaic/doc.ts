@@ -53,6 +53,8 @@ export type Doc = {
 };
 
 export type RenderDocOptions = {
+  /** Loaded once per document containing maps. The main entry supplies this by default. */
+  loadMap?: () => Promise<Pick<typeof import("../mosaic-map/map.js"), "queriaMap">>;
   /** Runs the SQL. Needed unless every query has a recorded answer, or the marks are given their rows. */
   connection?: Pick<Connection, "arrow" | "sources">;
   /**
@@ -343,6 +345,13 @@ const noConnector = {
   },
 } as Connector;
 
+const hasMap = (s: unknown): boolean => {
+  if (!s || typeof s !== "object") return false;
+  const spec = s as Spec;
+  return Array.isArray(spec.map) || spec.input === "queriaMap" ||
+    [spec.hconcat, spec.vconcat].some((children) => Array.isArray(children) && children.some(hasMap));
+};
+
 /**
  * Draw a document into an element. Its data become tables in DuckDB once, and its blocks are drawn by one Mosaic
  * coordinator, so a selection in one block filters the others. With `recorded`, recorded queries are answered without
@@ -350,6 +359,8 @@ const noConnector = {
  */
 export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
   const edges = edgesOf(source.relations, source.data);
+  const needsMap = source.blocks.some((block) => block.type === "spec" && hasMap(block.spec));
+  if (needsMap && !options.loadMap) throw new Error("Map documents need loadMap: () => import('@queria-io/viz/mosaic-map')");
   const declared = declaredThrough(edges, source.blocks.map((b) => (b.type === "spec" ? b.spec : [])), source.params);
   const { doc, links, through: clicked } = linkDoc(
     declared.length === 0
@@ -442,9 +453,11 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   const base = replay ?? live ?? noConnector;
   const recorder = options.record ? recordingConnector(base) : undefined;
   const connector = recorder ?? base;
-  const { startDoc } = await import("./render.js");
+  // Only wait after layout has claimed its own root. A later render may replace it.
+  const [{ startDoc }, maps] = await Promise.all([import("./render.js"), needsMap ? options.loadMap?.() : undefined]);
   const wholes = wholesOf(doc.blocks, links, doc.params, through);
   const drawn = startDoc(data, wholes.params, {
+    renderMap: maps?.queriaMap,
     behind: wholes.behind,
     edges,
     through,

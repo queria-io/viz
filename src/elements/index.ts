@@ -2,7 +2,7 @@ import { connect, parseDatasets } from "../client.js";
 import { attributionHtml } from "../render/attribution.js";
 import { esc } from "../render/escape.js";
 import { poweredByHtml } from "../render/poweredBy.js";
-import { renderDoc } from "../mosaic/doc.js";
+import { renderDoc } from "../mosaic/with-map.js";
 
 /** The theme attribute: light, dark, or unset to follow the page's text color. */
 const themeOf = (value: string | null): "light" | "dark" | undefined => (value === "light" || value === "dark" ? value : undefined);

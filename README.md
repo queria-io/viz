@@ -4,6 +4,34 @@ Query and visualize [Queria](https://queria.io/) open data in the browser. SQL r
 
 This package is in 0.x. Breaking changes can happen in any release until 1.0.
 
+## Embedding a viewer
+
+Import `@queria-io/viz/viewer` for charts, linked views, tables and KPIs. It accepts the same documents, connections, Mosaic connectors and recorded answers as the main renderer. It also draws inline rows without a connection.
+
+```ts
+import { renderSpec } from "@queria-io/viz/viewer"
+
+const view = await renderSpec(element, {
+  plot: [{ mark: "barY", data: [{ city: "A", n: 7 }, { city: "B", n: 4 }], x: "city", y: "n" }],
+})
+await view.settled()
+// When removing the chart:
+view.finalize()
+```
+
+The viewer has no built-in database or map renderer. To enable maps, supply a loader. It runs once per document containing a map, including maps in concatenated views or other tabs.
+
+```ts
+import { renderDoc } from "@queria-io/viz/viewer"
+
+const view = await renderDoc(element, doc, {
+  connection,
+  loadMap: () => import("@queria-io/viz/mosaic-map"),
+})
+```
+
+The main entry, React component and custom element provide the loader automatically. The viewer changes which modules a browser bundle needs. The npm package still installs the same dependencies.
+
 ## Datasets
 
 Declare every dataset the SQL reads by its fully qualified name (`handle/name`). In SQL, refer to it by the last part of the name, as in `e_stat.<schema>.<table>`. To read two datasets with the same name, give them aliases: `{ a: "alice/e_stat", b: "bob/e_stat" }`.

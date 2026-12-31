@@ -20,6 +20,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./viewer": {
+      "types": "./dist/viewer.d.ts",
+      "default": "./dist/viewer.js"
+    },
     "./value": {
       "types": "./dist/mosaic/value.d.ts",
       "default": "./dist/mosaic/value.js"

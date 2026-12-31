@@ -3,7 +3,7 @@
 // selection lets through, so a selection in another view changes them.
 import { MosaicClient, type Param, type Selection } from "@uwdata/mosaic-core";
 import { first, Query, type ExprNode, type FilterExpr } from "@uwdata/mosaic-sql";
-import { channel, writeParams } from "../mosaic-map/map.js";
+import { channel, writeParams } from "./channel.js";
 import { esc } from "../render/escape.js";
 import { formatValue, type ValueOptions } from "./value.js";
 

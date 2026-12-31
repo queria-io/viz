@@ -1,7 +1,7 @@
 // The map component of a Mosaic spec: {"map": [mark, interactor, mark, ...], ...attributes}, written like a plot.
 // Each mark is a MosaicClient that draws one layer on a shared MapLibre map with addMapLayers.
-import { clauseIntervals, clausePoint, clausePoints, isParam, isSelection, MosaicClient, Param, Selection } from "@uwdata/mosaic-core";
-import { type FilterExpr, avg, column, count, first, last, max, median, min, mode, Query, stddev, sum, variance, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
+import { clauseIntervals, clausePoint, clausePoints, MosaicClient, Param, Selection } from "@uwdata/mosaic-core";
+import { type FilterExpr, column, count, max, min, Query, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { DRAW_TOOLS, drawRegion, type DrawTool, isDrawingAt } from "./draw.js";
 import { insideSql, quote } from "./region.js";
@@ -12,7 +12,7 @@ import type { Palette } from "./palette.js";
 import { arrowGeometry } from "./arrow.js";
 import { DeckPoints, gridRows, meshOf, type ArrowTable, type DotLayer } from "./points.js";
 import { wholeState } from "../mosaic/whole.js";
-import { sqlValue } from "../sql.js";
+import { channel, writeParams } from "../mosaic/channel.js";
 
 type Value = string | number | boolean | null | Record<string, unknown> | unknown[];
 
@@ -128,20 +128,6 @@ const track = <T,>(ctx: MapContext, p: Promise<T>): Promise<T> => {
   return p;
 };
 
-const AGGREGATES: Record<string, (c: string) => ExprNode> = { avg, sum, min, max, median, mode, first, last, stddev, variance };
-
-/** The SQL of a channel: a column, or an aggregate. Params named in {"sql": ...} are written in as literals. */
-export const channel = (v: MapMark["fill"], params: (sql: string) => string): { expr: ExprNode; aggregate: boolean } | null => {
-  if (v === undefined || v === null) return null;
-  if (typeof v === "string") return { expr: column(v), aggregate: false };
-  const [[fn, arg]] = Object.entries(v);
-  if (fn === "sql" && typeof arg === "string") return { expr: verbatim(params(arg)), aggregate: true };
-  if (fn === "count") return { expr: typeof arg === "string" ? count(arg) : count(), aggregate: true };
-  const agg = AGGREGATES[fn];
-  if (!agg || typeof arg !== "string") throw new Error(`Cannot read the channel ${JSON.stringify(v)}`);
-  return { expr: agg(arg), aggregate: true };
-};
-
 /** The name of a channel's column in the rows: the column, or for an aggregate the column it reads. */
 const channelName = (v: MapMark["fill"]): string | undefined => {
   if (typeof v === "string") return v;
@@ -151,28 +137,6 @@ const channelName = (v: MapMark["fill"]): string | undefined => {
 };
 
 const SCALES = { linear: "linear", log: "log", categorical: "category", diverging: "diverging", threshold: "threshold" } as const;
-
-const PARAM = /\$([A-Za-z_][A-Za-z0-9_]*)/g;
-
-/**
- * The SQL with the Params it names ("$name") written in as literals. The first time a Param is written, a change of
- * its value calls `changed`, so the client queries again.
- */
-export const writeParams = (
-  sql: string,
-  params: ReadonlyMap<string, Param<unknown> | Selection>,
-  watched: Set<Param<unknown>>,
-  changed: () => void,
-): string =>
-  sql.replace(PARAM, (all, name: string) => {
-    const p = params.get(name);
-    if (!p || !isParam(p) || isSelection(p)) return all;
-    if (!watched.has(p)) {
-      watched.add(p);
-      p.addEventListener("value", changed);
-    }
-    return sqlValue(p.value);
-  });
 
 /** Find a Param or Selection by "$name", creating it when the document does not declare it. */
 const resolve = <T extends Param<unknown> | Selection>(ctx: MapContext, ref: string | T | undefined, make: () => T): T | undefined => {
