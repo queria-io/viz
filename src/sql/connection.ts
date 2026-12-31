@@ -1,3 +1,4 @@
+import type { ColumnTable } from "../runtime-columns.js";
 import type { ViewerSelections } from "../runtime-selection.js";
 import type { Connection, Dataset } from "../client.js";
 import type { Tables, Rows, Types } from "./types.js";
@@ -12,7 +13,7 @@ export type Materialized = {
 };
 type Options = { selections?: ViewerSelections; signal?: AbortSignal; castDecimalToDouble?: boolean };
 export type SqlConnection = Pick<Connection, "arrow" | "sources"> & {
-  load(name: string, table: Materialized["tables"][string], schema: string): void;
+  load(name: string, table: Materialized["tables"][string] | ColumnTable, schema: string): void;
   dispose(): void;
 };
 
@@ -77,7 +78,11 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
   };
   const arrow: SqlConnection["arrow"] = async (sql, { schema = "default" } = {}) => {
     const tables = scope(schema);
-    const run = (query: string) => runSQL(query, tables, schema, signal);
+    const run = async (query: string) => {
+      const result = await runSQL(query, tables, schema, signal);
+      if (result instanceof Uint8Array) throw Error("Unexpected IPC in table creation");
+      return result;
+    };
     if (/^DESC /i.test(sql)) return describe(sql, tables, schema);
     const pre = sql.match(
       /^CREATE SCHEMA IF NOT EXISTS "(q_\w+)";\s*CREATE TABLE IF NOT EXISTS "\1"\."(preagg_\w+)" AS (SELECT [\s\S]*)$/,
@@ -122,7 +127,8 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
       if (!Object.hasOwn(tables, key) || Object.hasOwn(raw, key)) throw Error("Invalid INSERT target");
       const cols = Array.isArray(before) ? Object.keys(before[0]) : before.columns;
       const rows = (await run("SELECT * FROM (VALUES " + insert[2] + ") AS v(" + cols.map(quote).join(",") + ")")).rows;
-      tables[key] = memory([...(Array.isArray(before) ? before : []), ...rows], cols, schemaOf(before));
+      const existing = Array.isArray(before) ? before : selections?.columns.get(before)?.materialize() ?? [];
+      tables[key] = memory([...existing, ...rows], cols, schemaOf(before));
       invalidate(tables);
       return new Uint8Array();
     }
@@ -145,17 +151,19 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
     }
     if (!/^\s*(SELECT|WITH)\s/i.test(sql)) throw Error("Unsupported SQL: " + sql.slice(0, 55));
     const result = await runSQL(sql, tables, schema, signal, selections);
+    if (result instanceof Uint8Array) return result;
     return encode(result.rows, result.columns, result.types, { castDecimalToDouble });
   };
   return {
     arrow,
-    load(name, { rows, columns, types }, schema) {
+    load(name, table, schema) {
       if (!/^\w+$/.test(name) || name in Object.prototype || Object.hasOwn(raw, name)) throw Error("Invalid table name");
       if (!schema) throw Error("Missing schema");
       const tables = scope(schema);
-      const value = memory(rows, columns, types);
+      const value = "vectors" in table ? table : memory(table.rows, table.columns, table.types);
       invalidate(tables);
-      if (Array.isArray(value)) selections?.register(value);
+      if ("vectors" in table) selections?.columns.set(table, table);
+      else if (Array.isArray(value)) selections?.register(value);
       tables[name] = value;
     },
     async sources() {

@@ -1,6 +1,6 @@
 import { decimalNumber, decimalType, numericExpression } from "./numeric.js";
 import type { ExprNode, Statement } from "squirreling";
-import type { EmptyTable, Rows, Tables, Types } from "./types.js";
+import type { ScanTable, Rows, Tables, Types } from "./types.js";
 
 // Keep metadata off the row objects, including when the result contains only nulls.
 const schemas = new WeakMap<Rows, Types>();
@@ -11,7 +11,7 @@ export function typed(rows: Rows, types: Types): Rows {
   return table;
 }
 
-export function schemaOf(table?: Rows | EmptyTable): Types {
+export function schemaOf(table?: Rows | ScanTable): Types {
   return (Array.isArray(table) ? schemas.get(table) : table?.types) ?? {};
 }
 
