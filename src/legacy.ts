@@ -1,6 +1,6 @@
 // Remove this module and the fdl-legacy alias when the API lists zero metadata.db datasets.
 import type { AsyncDuckDB } from "@duckdb/duckdb-wasm";
-import { httpStore } from "fdl-legacy";
+import { httpStore, type Store } from "fdl-legacy";
 import { attachSql, planAttach } from "fdl-legacy/duckdb";
 import { fetchFrom } from "./fetch.js";
 import { lit } from "./sql.js";
@@ -43,6 +43,29 @@ export const outsideDataPathSql = (name: string): string => {
   );
 };
 
+const isMap = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * FDL's tables.json lists every live view and omits "views" when there are none.
+ * Some writers also list build and test inputs as dependencies. Hide those only
+ * from planAttach, before it resolves versions or sends requests to other roots.
+ * Leave unknown layouts and all catalogs with views to the normal reader.
+ */
+const forAttachment = (store: Store): Store => ({
+  ...store,
+  async text(key) {
+    const text = await store.text(key);
+    if (!key.endsWith("/tables.json") || !text?.includes('"dependencies"')) return text;
+    const index: unknown = JSON.parse(text);
+    if (!isMap(index) || !isMap(index.tables) || !isMap(index.dependencies)) return text;
+    if (index.views !== undefined && (!isMap(index.views) || Object.keys(index.views).length)) return text;
+    // The pinned planner reads only dependencies from this index. Avoid
+    // serializing and parsing the (potentially large) file list a second time.
+    return '{"tables":{}}';
+  },
+});
+
 /** A dataset ready to attach: each entry of its plan with the bytes of its catalog. */
 type Prepared = { a: Awaited<ReturnType<typeof planAttach>>[number]; bytes: Uint8Array }[];
 
@@ -59,7 +82,7 @@ export const prepareLegacy = async (alias: string, d: Dataset, token: string | n
   const auth = (url: string): Record<string, string> =>
     token !== null && new URL(url).origin === origin ? { Authorization: `Bearer ${token}` } : {};
   const version = versionOf(d.versioned_catalog_url ?? d.catalog_url);
-  const plan = await planAttach((url) => httpStore(url, { headers: auth(url) }), {
+  const plan = await planAttach((url) => forAttachment(httpStore(url, { headers: auth(url) })), {
     [alias]: { url: root, ...(version !== undefined && { version }) },
   });
   const prepared = await Promise.all(
