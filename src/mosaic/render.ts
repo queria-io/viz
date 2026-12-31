@@ -40,6 +40,15 @@ import { pairWholes, type Wholes } from "./whole.js";
 
 type Spec = Record<string, unknown>;
 
+// These flags are defined only in specialized builds.
+declare const __QUERIA_OMIT_TABLE__: boolean;
+declare const __QUERIA_OMIT_KPI__: boolean;
+declare const __QUERIA_OMIT_VALUE__: boolean;
+declare const __QUERIA_OMIT_MENU__: boolean;
+declare const __QUERIA_OMIT_SEARCH__: boolean;
+declare const __QUERIA_OMIT_RANGE__: boolean;
+declare const __QUERIA_OMIT_SLIDER__: boolean;
+
 /** Mosaic's inputs, and the map, the KPI and the number in a sentence Queria adds as ones. */
 const INPUTS = new Set(["menu", "search", "slider", "range", "table", "queriaMap", "kpi", "value"]);
 
@@ -130,13 +139,13 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     coordinator,
     extensions: {
       ...(renderMap && { queriaMap: (o: MapOptions) => renderMap(coordinator, ctx, o) }),
-      table: (o: TableOptions) => queriaTable(coordinator, o, options.locale),
-      kpi: (o: KpiOptions) => queriaKpi(coordinator, o, options.locale, active),
-      value: (o: ValueOptions) => queriaValue(coordinator, o, options.locale, active),
-      menu: (o: Parameters<typeof followingMenu>[1]) => followingMenu(coordinator, o, options.locale),
-      search: (o: Parameters<typeof queriaSearch>[1]) => queriaSearch(coordinator, o, options.locale),
-      range: (o: RangeOptions) => queriaRange(coordinator, o),
-      slider: (o: Parameters<typeof keptSlider>[1]) => keptSlider(coordinator, o),
+      ...(typeof __QUERIA_OMIT_TABLE__ === "undefined" && { table: (o: TableOptions) => queriaTable(coordinator, o, options.locale) }),
+      ...(typeof __QUERIA_OMIT_KPI__ === "undefined" && { kpi: (o: KpiOptions) => queriaKpi(coordinator, o, options.locale, active) }),
+      ...(typeof __QUERIA_OMIT_VALUE__ === "undefined" && { value: (o: ValueOptions) => queriaValue(coordinator, o, options.locale, active) }),
+      ...(typeof __QUERIA_OMIT_MENU__ === "undefined" && { menu: (o: Parameters<typeof followingMenu>[1]) => followingMenu(coordinator, o, options.locale) }),
+      ...(typeof __QUERIA_OMIT_SEARCH__ === "undefined" && { search: (o: Parameters<typeof queriaSearch>[1]) => queriaSearch(coordinator, o, options.locale) }),
+      ...(typeof __QUERIA_OMIT_RANGE__ === "undefined" && { range: (o: RangeOptions) => queriaRange(coordinator, o) }),
+      ...(typeof __QUERIA_OMIT_SLIDER__ === "undefined" && { slider: (o: Parameters<typeof keptSlider>[1]) => keptSlider(coordinator, o) }),
     },
   });
   const theme = options.theme ?? themeOf(undefined, options.tone);

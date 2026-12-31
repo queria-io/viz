@@ -32,6 +32,31 @@ const view = await renderDoc(element, doc, {
 
 The main entry, React component and custom element provide the loader automatically. The viewer changes which modules a browser bundle needs. The npm package still installs the same dependencies.
 
+### Bundling a fixed set of views
+
+For a dedicated viewer, install esbuild as a development dependency. Have the browser entry import `renderDoc` or `renderSpec` from `@queria-io/viz/viewer`. At build time, supply the same document or Mosaic spec to the plugin.
+
+```js
+import { readFile } from "node:fs/promises"
+import { build } from "esbuild"
+import { featuresOf, specBundle } from "@queria-io/viz/esbuild"
+
+const doc = JSON.parse(await readFile("dashboard.json", "utf8"))
+console.log(featuresOf(doc))
+await build({
+  entryPoints: ["viewer.js"],
+  outfile: "dist/viewer.js",
+  bundle: true,
+  format: "esm",
+  minify: true,
+  plugins: [specBundle(doc)],
+})
+```
+
+Pass an array to `specBundle` to share a build across documents. The plugin keeps the Plot exports required by Mosaic and the selected marks, including theme grids and frames. It omits unused Queria controls. Map documents still require the viewer’s `loadMap` option.
+
+If `featuresOf(doc).fallback` lists unsupported marks or dynamic views, the plugin keeps the general viewer for the whole build. A specialized viewer rejects a new document requiring missing features before replacing the current view. Rebuild when the set of views changes. Keep unrelated Mosaic views in a separate build, as they would use the same Plot exports.
+
 ## Datasets
 
 Declare every dataset the SQL reads by its fully qualified name (`handle/name`). In SQL, refer to it by the last part of the name, as in `e_stat.<schema>.<table>`. To read two datasets with the same name, give them aliases: `{ a: "alice/e_stat", b: "bob/e_stat" }`.
