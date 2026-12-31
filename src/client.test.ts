@@ -1,5 +1,6 @@
+import type { AsyncDuckDB } from "@duckdb/duckdb-wasm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aliases, connect, hints, outsideDataPathSql, rootOf, lookup, parseDatasets, shareLink, sharePayload } from "./client.js";
+import { aliases, connect, catalogOf, hints, lookup, parseDatasets, prepare, shareLink, sharePayload } from "./client.js";
 
 describe("aliases", () => {
   it("uses the last part of each name as the alias", () => {
@@ -26,10 +27,65 @@ describe("parseDatasets", () => {
     expect(() => parseDatasets("alice/e_stat bob/e_stat")).toThrow("share an alias"));
 });
 
-describe("rootOf", () => {
-  it("drops the version and the file name", () => {
-    expect(rootOf("https://data.queria.io/d/k/metadata.db?v=1")).toBe("https://data.queria.io/d/k/");
-    expect(rootOf("https://data.queria.io/d/k/ducklake.duckdb")).toBe("https://data.queria.io/d/k/");
+describe("catalogOf", () => {
+  it("reads the root and the version", () => {
+    expect(catalogOf("https://data.queria.io/d/k/rest")).toEqual({ root: "https://data.queria.io/d/k/" });
+    expect(catalogOf("https://data.queria.io/d/k/rest/c1")).toEqual({ root: "https://data.queria.io/d/k/", version: "c1" });
+  });
+  it("rejects other URLs in the REST parser", () =>
+    expect(() => catalogOf("https://data.queria.io/d/k/metadata.db?v=1")).toThrow("not the catalog of a dataset published with FDL v2"));
+});
+
+describe("prepare", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const commit = "01a21528-e027-797d-8275-97ae1edd1729";
+  const root = "https://data.queria.io/datasets/queria/a/";
+  const row = { qualified_name: "queria/a", catalog_url: `${root}rest`, versioned_catalog_url: `${root}rest/${commit}` };
+  const newer = "01a21528-e027-797d-8275-97ae1edd1730";
+  const serve = (listed: object) => {
+    const resources = [
+      { "fdl:version": "1.0.1", "fdl:commit": newer },
+      { "fdl:version": "1.0.0", "fdl:commit": commit, ...listed },
+    ];
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ resources }));
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  };
+  const sqlOf = async (plan: Awaited<ReturnType<typeof prepare>>) => {
+    const query = vi.fn();
+    await plan.attach({ connect: async () => ({query, close: vi.fn()}) } as unknown as AsyncDuckDB);
+    return query.mock.calls[0][0];
+  };
+  it("attaches the version the API named, and sends the token", async () => {
+    const fetch = serve({});
+    const plan = await prepare("b", row, "qd_t");
+    expect(plan).toMatchObject({ extension: "iceberg", roots: [root] });
+    expect(await sqlOf(plan)).toBe(
+      `ATTACH 'b' AS "b" (TYPE iceberg, ENDPOINT '${root}rest/${commit}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')`,
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toBe(root + "datapackage.json");
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe("Bearer qd_t");
+  });
+  it("pins the latest live release when the API gives an unversioned catalog", async () => {
+    serve({});
+    const url = "https://data.queria.io/owner's/a/rest/";
+    const sql = await sqlOf(await prepare("a", { qualified_name: "queria/a", catalog_url: url }, null));
+    expect(sql).toContain(`ENDPOINT 'https://data.queria.io/owner''s/a/rest/${newer}'`);
+  });
+  it("rejects a mismatched versioned root before sending any credentials", async () => {
+    const fetch = serve({});
+    await expect(prepare("a", { ...row, versioned_catalog_url: "https://other.test/a/rest/" + commit }, "test"))
+      .rejects.toThrow("another dataset");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("tells why an expired version cannot be read", async () => {
+    serve({ "fdl:expired": "2026-12-25" });
+    await expect(prepare("a", row, null)).rejects.toThrow("expired");
+  });
+  it("tells why a withdrawn version cannot be read", async () => {
+    serve({ "fdl:withdrawn": "wrong unit" });
+    await expect(prepare("a", row, null)).rejects.toThrow("wrong unit");
   });
 });
 
@@ -114,15 +170,5 @@ describe("shareLink", () => {
       datasets,
       blocks: [{ id: "b1", type: "query", sql: "SELECT 1 FROM e_stat.a.b" }],
     });
-  });
-});
-
-describe("outsideDataPathSql", () => {
-  it("counts absolute paths and paths that climb out, in data and delete files", () => {
-    const sql = outsideDataPathSql("e_stat");
-    expect(sql).toContain(`"__ducklake_metadata_e_stat".ducklake_data_file`);
-    expect(sql).toContain(`"__ducklake_metadata_e_stat".ducklake_delete_file`);
-    expect(sql).toContain("NOT path_is_relative");
-    expect(sql).toContain("'%/../%'");
   });
 });

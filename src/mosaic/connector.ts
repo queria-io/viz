@@ -51,12 +51,13 @@ export const recordingConnector = (inner: Connector): Connector & { answers: Ans
  */
 export type Recorded = { versions: Record<string, string>; answers: Answers };
 
-/** The version ID of each dataset, from the catalog URL the API returned (`?v=`) */
+/** The version ID of each dataset, from the catalog URL the API returned (`.../rest/<ID>` or `metadata.db?v=<ID>`) */
 export const versionsOf = (datasets: readonly { qualified_name: string; catalog_url: string; versioned_catalog_url?: string }[]): Record<string, string> =>
   Object.fromEntries(
     datasets.flatMap((d) => {
-      const v = new URL(d.versioned_catalog_url ?? d.catalog_url).searchParams.get("v");
-      return v === null ? [] : [[d.qualified_name, v]];
+      const url = d.versioned_catalog_url ?? d.catalog_url;
+      const v = /^[^?#]+\/rest\/([^/?#]+)\/?$/.exec(url)?.[1] ?? (URL.canParse(url) && new URL(url).searchParams.get("v"));
+      return v ? [[d.qualified_name, v]] : [];
     }),
   );
 

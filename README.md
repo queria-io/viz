@@ -61,6 +61,8 @@ If `featuresOf(doc).fallback` lists unsupported marks or dynamic views, the plug
 
 Declare every dataset the SQL reads by its fully qualified name (`handle/name`). In SQL, refer to it by the last part of the name, as in `e_stat.<schema>.<table>`. To read two datasets with the same name, give them aliases: `{ a: "alice/e_stat", b: "bob/e_stat" }`.
 
+The default connection can join DuckLake and Iceberg datasets in one query. It uses the catalog URL from the API to choose DuckLake for `metadata.db` or Iceberg for `/rest`. DuckDB WASM loads each extension on first use. Only DuckLake datasets load the legacy FDL reader. When the snapshot lists no views, the reader skips dependencies used to build or test that dataset. Snapshots with views keep their pinned dependencies. Recorded answers track the version in `?v=` or `/rest/<commit>`.
+
 ## Documents with linked views
 
 `renderDoc` draws a document whose charts, maps, inputs and tables are [Mosaic](https://idl.uw.edu/mosaic/) specs. The document's `data` become tables in DuckDB once, and its `params` (Mosaic's Params and Selections) are shared by every block, so a selection in one block filters the others. The blocks are drawn one at a time, each once the data it reads are tables, so a block that reads small data shows before a block that reads large data; the blocks of a tab are drawn when the tab is first shown. A Selection can start with a value, so a highlight shows some rows before anything is clicked: `{"select": "single", "value": {"pref": ["東京都"]}}` (the values of each column, row by row).
@@ -190,7 +192,7 @@ const rows = await q.sql(sql);
 
 SQL that calls `ST_*` functions loads the DuckDB spatial extension on first use. `ST_Distance_Sphere`, the `ST_*_Spheroid` functions and `ST_Transform` on EPSG:4326 read points as (latitude, longitude); wrap a (longitude, latitude) geometry in `ST_FlipCoordinates`.
 
-To read datasets that are not public, pass a data token (`qd_...`) or a function that returns one: `connect({ datasets, token })`. The token is sent to the Queria API and to the hosts of the declared datasets. DuckDB is shared by the page, so use one token per page.
+To read datasets that are not public, pass a data token (`qd_...`) or a function that returns one: `connect({ datasets, token })`. The token is sent to the Queria API and to the files of the declared datasets and their same-origin DuckLake dependencies. DuckDB is shared by the page, so use one token per page.
 
 Under each table and number that ran SQL, a folded "SQL" section shows the query and links to queria.io, where readers can rerun and change it without signing in, and save it as a report. In JavaScript, `await q.shareUrl(sql)` returns the link. Without a connection, `shareLink(sharePayload(sql, [{ alias: "e_gov", qualifiedName: "queria/e_gov" }]))` makes the same URL. Write each table as one SQL statement, with its steps as `WITH` clauses, so the link carries everything needed to reproduce it.
 
