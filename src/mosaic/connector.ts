@@ -70,6 +70,9 @@ export type ReplayConnector = Connector & {
   has: (sql: string) => boolean;
 };
 
+/** Whether answers were recorded with the queries of one moment merged into one, whose columns Mosaic names col0, col1 */
+export const hasMerged = (answers: Answers): boolean => Object.keys(answers).some((sql) => sql.includes(' AS "col0"'));
+
 /** The error of a query that has no recorded answer and no fallback. */
 export class NoAnswerError extends Error {
   constructor(readonly sql: string) {

@@ -2,7 +2,7 @@
 // called with the values of its args, and its rows become a table that specs read like any other data. When a Param
 // in the args changes, the function runs again, and the data whose SQL reads the table are made again.
 import { isParam, type Param, type Selection } from "@uwdata/mosaic-core";
-import { lit } from "../sql.js";
+import { sqlValue } from "../sql.js";
 
 /** A result table, as Mosaic's coordinator returns it */
 export type ComputeTable = { numRows: number; getChild(name: string): { toArray(): ArrayLike<unknown> } | null; toArray(): object[] };
@@ -18,21 +18,6 @@ export type ComputeData = { type: "compute"; fn: string; args?: Record<string, u
 export const isCompute = (d: unknown): d is ComputeData => typeof d === "object" && d !== null && (d as { type?: unknown }).type === "compute";
 
 const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
-
-const sqlValue = (v: unknown): string =>
-  v === null || v === undefined
-    ? "NULL"
-    : typeof v === "number"
-      ? Number.isFinite(v) ? String(v) : "NULL"
-      : typeof v === "bigint"
-        ? String(v)
-        : typeof v === "boolean"
-          ? String(v).toUpperCase()
-          : v instanceof Date
-            ? Number.isNaN(v.getTime()) ? "NULL" : lit(v.toISOString())
-            : typeof v === "object"
-              ? lit(JSON.stringify(v))
-              : lit(String(v));
 
 /** Rows per INSERT */
 const CHUNK = 5000;

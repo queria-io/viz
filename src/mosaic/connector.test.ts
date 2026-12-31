@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Connector } from "@uwdata/mosaic-core";
-import { NoAnswerError, recordingConnector, replayConnector, sameVersions, versionsOf } from "./connector.js";
+import { hasMerged, NoAnswerError, recordingConnector, replayConnector, sameVersions, versionsOf } from "./connector.js";
 
 const ask = (c: Connector, type: string, sql: string) => (c.query as (r: { type: string; sql: string }) => Promise<unknown>)({ type, sql });
 
@@ -48,4 +48,9 @@ describe("versions", () => {
     expect(sameVersions({ "queria/a": "v1" }, now)).toBe(false);
     expect(sameVersions({ "queria/c": "v1" }, now)).toBe(false);
   });
+});
+
+it("tells the answers of merged queries", () => {
+  expect(hasMerged({ 'SELECT "a" AS "col0", "b" AS "col1" FROM "t"': "AQ==" })).toBe(true);
+  expect(hasMerged({ 'SELECT "a", "b" FROM "t"': "AQ==" })).toBe(false);
 });

@@ -3,10 +3,11 @@ import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
 import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
 import { isTheme, type Theme, themeOf, type ThemeSetting } from "../render/themes.js";
-import { bytesOf, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, type Recorded } from "./connector.js";
+import { bytesOf, hasMerged, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, type Recorded } from "./connector.js";
 import type { ComputeData, ComputeFn } from "./compute.js";
 import type { SearchFn } from "../mosaic-map/map.js";
 import { linkDoc } from "./link.js";
+import { declaredThrough, edgesOf, type Relation, throughParams, withThrough } from "./relations.js";
 import { wholesOf } from "./whole.js";
 import type { DocApp } from "./render.js";
 import { followedIn, selectedLine } from "./selected.js";
@@ -46,6 +47,8 @@ export type Doc = {
   /** Mosaic's data, and data computed by a function of `functions` */
   data?: Record<string, ({ type: "table"; query: string } & Spec) | ComputeData>;
   params?: Record<string, unknown>;
+  /** Which data the rows of a data belong to, so that a selection made on one filters the other */
+  relations?: readonly Relation[];
   blocks: DocBlock[];
 };
 
@@ -79,7 +82,7 @@ export type RenderDocOptions = {
   reserve?: (block: DocBlock) => number;
   /** Zoom maps with Ctrl and the wheel only, so the page scrolls past them. */
   cooperativeGestures?: boolean;
-  /** The API key that maps.queria.io counts the maps' loads against. Without one, the trial limit per IP address applies. */
+  /** The API key that maps.queria.io counts the maps' loads against. Without one, only the base maps load, and their `layers` are left out. */
   mapKey?: string;
   /** The functions data of type "compute" and the maps' search boxes call, by name */
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
@@ -346,7 +349,19 @@ const noConnector = {
  * DuckDB; the others go to the connection.
  */
 export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDocOptions = {}): Promise<RenderedDoc> => {
-  const { doc, links } = linkDoc(source);
+  const edges = edgesOf(source.relations, source.data);
+  const declared = declaredThrough(edges, source.blocks.map((b) => (b.type === "spec" ? b.spec : [])), source.params);
+  const { doc, links, through: clicked } = linkDoc(
+    declared.length === 0
+      ? source
+      : {
+          ...source,
+          params: { ...source.params, ...throughParams(declared, source.params) },
+          blocks: source.blocks.map((b) => (b.type === "spec" ? { ...b, spec: withThrough(b.spec, declared) } : b)),
+        },
+    edges,
+  );
+  const through = [...declared, ...clicked];
   const style = getComputedStyle(el);
   const tone = options.theme ?? toneOf(style.color);
   const setting = doc.theme ?? options.defaultTheme;
@@ -359,12 +374,13 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   const root = el.firstElementChild;
   const specs = frames.filter((f): f is typeof f & { block: { type: "spec"; spec: Spec } } => f.block.type === "spec");
   // The numbers in the text are value inputs of the same coordinator, so they change with the views.
-  const valueTargets = (f: { values: ReturnType<typeof valueSlots> }) => f.values.flatMap(({ el, spec }) => (spec ? [{ el: el as HTMLElement, spec: spec as Spec }] : []));
+  const valueTargets = (f: { values: ReturnType<typeof valueSlots> }) => f.values.flatMap(({ el, spec }) => (spec ? [{ el: el as HTMLElement, spec: withThrough(spec as Spec, declared) }] : []));
   const metadata = options.onMetadata && metadataSlots(doc, options.onMetadata);
   const header = metadata ? valueTargets(metadata) : [];
   const read = [...specs.map((f) => f.block.spec), ...frames.flatMap(valueTargets).map((t) => t.spec), ...header.map((t) => t.spec)];
   // The tabs with something to click that a figure follows, and what the clicks selected
-  const followed = followedIn(read, doc.params);
+  const passed = new Map(through.map((t) => [t.name, t.source]));
+  const followed = new Set([...followedIn(read, { ...doc.params, ...Object.fromEntries([...passed].map(([name, from]) => [name, { include: [`$${from}`] }])) })].filter((n) => !passed.has(n)));
   const clickable = new Set(specs.filter(({ block }) => links.has(block.id) || togglesIn(block.spec).some((n) => followed.has(n))).map(({ block }) => tabOf(doc, block)));
   const line = selectedLine(selected, { locale });
   // The height left for the figure: the block's rows without the card's room, its title and its description, which can wrap.
@@ -415,7 +431,7 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   };
   const data = doc.data ?? {};
   // The params are part of the name: two documents with the same data but other values compute tables of their own.
-  const schema = `q_${hashOf(JSON.stringify([usedData(data, read), source.params ?? {}]))}`;
+  const schema = `q_${hashOf(JSON.stringify([usedData(data, [...read, ...through.flatMap((t) => t.reads.map((from) => ({ from })))]), source.params ?? {}]))}`;
   const live = options.connector ?? (options.connection ? queriaConnector(options.connection, { schema }) : undefined);
   const versions = async () => versionsOf((await options.connection?.sources()) ?? []);
   const fresh = options.recorded && options.connection ? sameVersions(options.recorded.versions, await versions()) : true;
@@ -427,9 +443,11 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   const recorder = options.record ? recordingConnector(base) : undefined;
   const connector = recorder ?? base;
   const { startDoc } = await import("./render.js");
-  const wholes = wholesOf(doc.blocks, links, doc.params);
+  const wholes = wholesOf(doc.blocks, links, doc.params, through);
   const drawn = startDoc(data, wholes.params, {
     behind: wholes.behind,
+    edges,
+    through,
     connector,
     schema,
     tone,
@@ -441,6 +459,8 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
     mapKey: options.mapKey,
     functions: options.functions,
     onError: options.onError,
+    // Records made before queries were kept apart have merged ones.
+    consolidate: replay && options.recorded ? hasMerged(options.recorded.answers) : !options.record,
     canQuery: replay ? (sql) => replay.has(sql) : undefined,
     // Recorded answers are of the first view: once computed data change, the queries go to DuckDB.
     onCompute: () => {

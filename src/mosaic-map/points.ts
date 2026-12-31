@@ -1,10 +1,11 @@
 // Many points on a map. deck.gl draws "dot" marks from the Arrow columns as typed arrays, and "grid" marks count the
 // points in the squares of Japan's grid square codes (地域メッシュ) in DuckDB. deck.gl is loaded on first use.
 import type { IControl, Map as MapLibreMap } from "maplibre-gl";
-import { colorScale, loadMaplibre, type AddedMapLayer, type MapLayer } from "./layers.js";
+import { drawnOver } from "./draw.js";
+import { colorOptions, colorScale, loadMaplibre, textOf, type AddedMapLayer, type MapLayer } from "./layers.js";
 import type { Tone } from "./tone.js";
 import { mapTooltip } from "./tooltip.js";
-import { type MapColors, mapColors, PALETTES } from "./palette.js";
+import { type MapColors, mapColors } from "./palette.js";
 
 /** A result of Mosaic's coordinator, read by its columns */
 export type ArrowTable = {
@@ -126,26 +127,33 @@ export class DeckPoints {
     const positions = new Float64Array(n * 2);
     for (let i = 0; i < n; i++) [positions[i * 2], positions[i * 2 + 1]] = [Number(lng[i]), Number(lat[i])];
     // Colors are found for each value once, not for each point.
-    const fixed = layer.palette ? PALETTES[layer.palette][1] : colors.layers[index % colors.layers.length];
+    const options = colorOptions(layer, colors, colors.ramp, index, locale);
+    const { fixed } = options;
     const values = layer.color ? (table.getChild(layer.color)?.toArray() ?? []) : [];
     const distinct = [...new Set(Array.from(values))];
     const scaled = colorScale(
       distinct.map((v) => ({ v })),
       layer.color ? "v" : undefined,
       () => true,
-      { scale: layer.scale, ramp: layer.palette ? PALETTES[layer.palette] : colors.ramp, ownRamp: layer.palette !== undefined, series: colors.series, fixed, locale, ends: layer.ends, domain: layer.domain },
+      options,
     );
     const colorOf = new Map(distinct.map((v, i) => [v, rgba(scaled.colors[i], layer.opacity ?? 0.9)]));
     const fill = new Uint8Array(n * 4);
     const plain = rgba(fixed, layer.opacity ?? 0.9);
     for (let i = 0; i < n; i++) fill.set(layer.color ? (colorOf.get(values[i]) ?? plain) : plain, i * 4);
     const shown = [layer.label, ...(layer.popup ?? [])].filter((c): c is string => typeof c === "string").map((c) => [c, table.getChild(c)] as const);
-    const textOf = (i: number): string => shown.map(([c, col]) => (c === layer.label ? String(col?.at(i) ?? "") : `${c}: ${String(col?.at(i) ?? "")}`)).join("\n");
+    // An empty cell has no line.
+    const linesOf = (i: number): string =>
+      shown.flatMap(([c, col]) => {
+        const text = textOf(col?.at(i));
+        return text === "" ? [] : [c === layer.label ? text : `${c}: ${text}`];
+      }).join("\n");
     this.positions = positions;
     s.layers.set(
       this.id,
       new ScatterplotLayer({
         id: this.id,
+        beforeId: drawnOver(this.map),
         data: { length: n, attributes: { getPosition: { value: positions, size: 2 }, getFillColor: { value: fill, size: 4, normalized: true } } },
         radiusUnits: "pixels",
         getRadius: 3,
@@ -159,7 +167,7 @@ export class DeckPoints {
     this.forget?.();
     this.forget = shown.length === 0 ? undefined : mapTooltip(this.map, Popup, tone).add((point) => {
       const i = this.pickIndex(point);
-      return i === null ? [] : [textOf(i)].filter(Boolean);
+      return i === null ? [] : [linesOf(i)].filter(Boolean);
     });
     const legend = scaled.legend && { ...scaled.legend, column: layer.color ?? "" };
     const entry: AddedMapLayer = { id: this.id, name: layer.name, kind: "point", color: fixed, legend: layer.legend === false ? null : legend, error: null };

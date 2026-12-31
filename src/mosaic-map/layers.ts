@@ -26,9 +26,9 @@ export type MapLayer = ({ area: AreaLevel; code: string } | { latitude: string; 
    * How `color` is colored: one color per value, numbers on a linear or log scale, or numbers with a sign from red
    * (below zero) to blue (above). By default numbers (also numbers written as text) run red to blue when some are
    * below zero and some above and no `palette` is set, and otherwise on a scale that suits their spread; other
-   * values get one color each.
+   * values get one color each. `threshold` cuts numbers at the values of `colorDomain`, with one color for each part.
    */
-  scale?: "category" | "linear" | "log" | "diverging";
+  scale?: "category" | "linear" | "log" | "diverging" | "threshold";
   /** Words for the low and high ends of the legend, such as ["減少", "増加"]. */
   ends?: readonly [string, string];
   /** The ramp for numbers, also for numbers with a sign. A layer without `color` takes its dark end. By default light to dark blue. */
@@ -40,6 +40,16 @@ export type MapLayer = ({ area: AreaLevel; code: string } | { latitude: string; 
    * scale. By default the rows' own. Fixing it keeps the color of a value while the rows are filtered.
    */
   domain?: readonly unknown[];
+  /**
+   * What the author's colors stand for: the categories in the order of their colors, the two ends of the numbers (or
+   * the low end, the middle and the high end), or the cuts of a `threshold` scale. Numbers beyond an end take its
+   * color. Unlike `domain`, which stands for the rows, it is taken as written.
+   */
+  colorDomain?: readonly unknown[];
+  /** The colors, as #rrggbb: one per category or part, or the stops of the ramp from few to many. A layer without `color` takes the last. */
+  colorRange?: readonly string[];
+  /** The color of rows without a value, as #rrggbb. When it is set, the legend shows it too. */
+  colorUnknown?: string;
 };
 
 /** Queria's map styles (maps.queria.io). They keep their URL when the tiles are rebuilt, and hold the boundary sources. */
@@ -52,7 +62,7 @@ export const MAP_STYLES = {
 export const BASEMAPS = ["minimal", "standard", "photo"] as const;
 export type Basemap = (typeof BASEMAPS)[number];
 
-/** The style of a base map in a tone, with layers of maps.queria.io on it and the API key its loads count against. Without a key, the trial limit per IP address applies. */
+/** The style of a base map in a tone, with layers of maps.queria.io on it and the API key its loads count against. Without a key, only a base map without layers can be had. */
 export const mapStyleUrl = (tone: Tone, key?: string, { basemap = "standard", layers = [] }: { basemap?: Basemap; layers?: readonly string[] } = {}): string => {
   const style = { minimal: `minimal-${tone}`, standard: tone, photo: "minimal-photo" }[basemap];
   const query = new URLSearchParams({ ...(layers.length > 0 && { layers: layers.join(",") }), ...(key && { key }) }).toString();
@@ -62,7 +72,7 @@ export const mapStyleUrl = (tone: Tone, key?: string, { basemap = "standard", la
 /** Fetch a style of maps.queria.io. When its layers cannot be had (a wrong name, no key), says why and gives the base map alone. */
 export const loadStyle = async (url: (layers?: readonly string[]) => string, layers: readonly string[] = [], onError?: (error: unknown) => void): Promise<StyleSpecification> => {
   const get = async (names: readonly string[]) => {
-    const response = await fetch(url(names));
+    const response = await fetchFrom(url(names));
     if (response.ok) return (await response.json()) as StyleSpecification;
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
     throw new Error(`Could not load the ${names.length > 0 ? `map layers ${names.join(", ")}` : "base map"}: ${body?.error?.message ?? response.status}`);
@@ -103,7 +113,7 @@ const gradient = (stops: readonly string[], from = 0, to = 1): string =>
  * values beyond `min` or `max` take the color of that end. `ends` are words for the two ends. Values beyond the
  * series colors are gathered as the last item, in gray.
  */
-export type Legend =
+export type Legend = (
   | {
       column: string;
       min: number;
@@ -113,7 +123,11 @@ export type Legend =
       clamped?: { min: boolean; max: boolean };
       ends?: readonly [string, string];
     }
-  | { column: string; items: { label: string; color: string }[] };
+  | { column: string; items: { label: string; color: string }[] }
+) & {
+  /** The rows without a value, when the layer gives them a color */
+  unknown?: { label: string; color: string };
+};
 
 /** A number, also from text or a bigint, or null. */
 const toNumber = (v: unknown): number | null => {
@@ -122,7 +136,7 @@ const toNumber = (v: unknown): number | null => {
 };
 
 /** A value as text: dates without a time as the date only, objects as JSON. */
-const textOf = (v: unknown): string => {
+export const textOf = (v: unknown): string => {
   if (v === null || v === undefined) return "";
   if (v instanceof Date) {
     const iso = v.toISOString();
@@ -151,8 +165,17 @@ const isSkewed = (sorted: number[]): boolean => {
   return min > 0 && max >= min * 10 && (median - min) / (max - min) < 0.2;
 };
 
+const isJa = (locale: string | undefined): boolean => locale?.toLowerCase().startsWith("ja") ?? false;
+
 /** The name of the gathered categories. */
-const otherLabel = (locale: string | undefined): string => (locale?.toLowerCase().startsWith("ja") ? "その他" : "Other");
+const otherLabel = (locale: string | undefined): string => (isJa(locale) ? "その他" : "Other");
+
+/** The parts of the numbers cut at `cuts`, in words. A cut belongs to the part above it. */
+const partLabels = (cuts: readonly number[], locale: string | undefined): string[] => {
+  const words = cuts.map((n) => formatNumber(n, locale));
+  const [below, from] = isJa(locale) ? [(w: string) => `${w} 未満`, (w: string) => `${w} 以上`] : [(w: string) => `< ${w}`, (w: string) => `≥ ${w}`];
+  return [below(words[0]), ...words.slice(1).map((w, i) => `${words[i]}${isJa(locale) ? "〜" : " – "}${w}`), from(words[words.length - 1])];
+};
 
 /** The value at the share q (0 to 1) of the sorted numbers. */
 const quantile = (sorted: number[], q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
@@ -161,12 +184,12 @@ const quantile = (sorted: number[], q: number): number => sorted[Math.min(sorted
  * Numbers with a sign, red to white to blue around zero. Both sides run to the same bound, so that equal colors mean
  * equal sizes; the bound leaves out the outer 2% on each side, so that a few outliers do not wash out the rest.
  */
-const divergingScale = (column: string, nums: (number | null)[], sorted: number[], ends: ColorOptions["ends"]) => {
+const divergingScale = (column: string, nums: (number | null)[], sorted: number[], ends: ColorOptions["ends"], stops: readonly string[]) => {
   const [min, max] = [sorted[0], sorted[sorted.length - 1]];
   const bound = Math.max(Math.abs(Math.min(0, quantile(sorted, 0.02))), Math.max(0, quantile(sorted, 0.98))) || Math.max(-min, max, 1);
   const t = (v: number) => Math.min(1, Math.max(0, 0.5 + v / (2 * bound)));
   return {
-    colors: nums.map((v) => (v === null ? "#d4d4d4" : mix(DIVERGING, t(v)))),
+    colors: nums.map((v) => (v === null ? NO_VALUE : mix(stops, t(v)))),
     // Line widths follow the size, whichever the sign.
     positions: nums.map((v) => (v === null ? 0 : Math.min(1, Math.abs(v) / bound))),
     legend: {
@@ -174,7 +197,7 @@ const divergingScale = (column: string, nums: (number | null)[], sorted: number[
       min: -bound,
       max: bound,
       mid: 0,
-      colors: DIVERGING,
+      colors: stops,
       clamped: { min: min < -bound, max: max > bound },
       ...(ends && { ends }),
     },
@@ -197,7 +220,18 @@ export type ColorOptions = {
   locale?: string;
   /** Categories in the order of their colors, or numbers whose spread sets the scale, instead of the rows' own. */
   domain?: readonly unknown[];
+  colorDomain?: MapLayer["colorDomain"];
+  colorRange?: MapLayer["colorRange"];
+  colorUnknown?: MapLayer["colorUnknown"];
 };
+
+type Scaled = { colors: string[]; positions: number[] | null; legend: Legend | null };
+
+/** The color of a number that is missing, when the layer gives none */
+const NO_VALUE = "#d4d4d4";
+
+/** Whether a cell has no value: empty, or not a number on a scale of numbers */
+const isEmpty = (v: unknown, numeric: boolean): boolean => (numeric ? toNumber(v) === null : textOf(v) === "");
 
 /**
  * A color for each row, its position along the ramp (0 to 1, for line widths), and the legend. Numbers with a sign
@@ -206,47 +240,83 @@ export type ColorOptions = {
  * gathered in gray. Only the rows that are `placed` on the map count, so a total row without a shape does not
  * stretch the range.
  */
-export const colorScale = (
+export const colorScale = (rows: Rows, column: string | undefined, placed: (i: number) => boolean = () => true, options: ColorOptions = {}): Scaled => {
+  const scaled = scaleOf(rows, column, placed, options);
+  const { colorUnknown, locale } = options;
+  if (column === undefined || colorUnknown === undefined) return scaled;
+  const numeric = scaled.positions !== null;
+  const empty = rows.map((r) => isEmpty(r[column], numeric));
+  const shown = empty.some((e, i) => e && placed(i));
+  return {
+    ...scaled,
+    colors: scaled.colors.map((c, i) => (empty[i] ? colorUnknown : c)),
+    legend: scaled.legend && shown ? { ...scaled.legend, unknown: { label: isJa(locale) ? "値なし" : "No data", color: colorUnknown } } : scaled.legend,
+  };
+};
+
+const scaleOf = (
   rows: Rows,
   column: string | undefined,
-  placed: (i: number) => boolean = () => true,
-  { scale, ramp = RAMP, ownRamp = false, series = SERIES, fixed = LAYER_COLORS[0], locale, ends, domain }: ColorOptions = {},
-): { colors: string[]; positions: number[] | null; legend: Legend | null } => {
+  placed: (i: number) => boolean,
+  { scale, ramp = RAMP, ownRamp = false, series: seriesColors = SERIES, fixed = LAYER_COLORS[0], locale, ends, domain, colorDomain, colorRange }: ColorOptions,
+): Scaled => {
   if (column === undefined) return { colors: rows.map(() => fixed), positions: null, legend: null };
   const values = rows.map((r) => r[column]);
   const shown = values.filter((_, i) => placed(i));
-  if (scale === "category" || (scale === undefined && isCategorical(shown))) {
+  if (scale === "category" || (scale === undefined && isCategorical([...(colorDomain ?? shown)]))) {
     const other = otherLabel(locale);
-    const order = [...new Set([...(domain ?? []), ...shown].map(textOf).filter((l) => l !== ""))];
-    const overflow = order.length > series.length;
+    const series = colorRange ?? seriesColors;
+    const order = [...new Set([...(colorDomain ?? domain ?? []), ...shown].map(textOf).filter((l) => l !== ""))];
+    // With a domain the author wrote, the values it leaves out are gathered too.
+    const most = colorDomain ? Math.min(series.length, new Set(colorDomain.map(textOf)).size) : series.length;
+    const overflow = order.length > most;
     // When the values are gathered, a value that is itself "Other" joins them, so the legend has one "Other".
-    const named = (overflow ? order.filter((l) => l !== other) : order).slice(0, series.length);
+    const named = (overflow && !colorDomain ? order.filter((l) => l !== other) : order).slice(0, most);
     const colorOf = new Map(named.map((label, i) => [label, series[i]]));
+    const rest = colorOf.get(other);
     return {
-      colors: values.map((v) => colorOf.get(textOf(v)) ?? OTHER),
+      colors: values.map((v) => colorOf.get(textOf(v)) ?? (textOf(v) === "" ? undefined : rest) ?? OTHER),
       positions: null,
-      legend: { column, items: [...named.map((label) => ({ label, color: colorOf.get(label) ?? OTHER })), ...(overflow ? [{ label: other, color: OTHER }] : [])] },
+      legend: { column, items: [...named.map((label) => ({ label, color: colorOf.get(label) ?? OTHER })), ...(overflow && rest === undefined ? [{ label: other, color: OTHER }] : [])] },
     };
   }
   const nums = values.map(toNumber);
+  const stops = colorRange?.length === 1 ? [colorRange[0], colorRange[0]] : colorRange;
+  const written = colorDomain?.map(toNumber).filter((v): v is number => v !== null).sort((a, b) => a - b) ?? [];
+  if (scale === "threshold") {
+    if (written.length === 0) throw new Error('A "threshold" scale needs numbers in "colorDomain"');
+    const partOf = (v: number) => written.filter((cut) => v >= cut).length;
+    const parts = colorRange ?? written.map((_, i) => mix(ramp, i / written.length)).concat(ramp[ramp.length - 1]);
+    const colorOf = (i: number) => parts[Math.min(i, parts.length - 1)];
+    return {
+      colors: nums.map((v) => (v === null ? NO_VALUE : colorOf(partOf(v)))),
+      positions: nums.map((v) => (v === null ? 0 : partOf(v) / written.length)),
+      legend: { column, items: partLabels(written, locale).map((label, i) => ({ label, color: colorOf(i) })) },
+    };
+  }
   // A domain of numbers stands for the rows the scale was first made from, so the scale stays as it was.
   const fixedValues = domain?.map(toNumber).filter((v): v is number => v !== null) ?? [];
   const own = nums.filter((v, i): v is number => v !== null && placed(i));
-  const sorted = (fixedValues.length > 0 && own.length > 0 ? fixedValues : own).sort((a, b) => a - b);
+  const sorted = written.length > 1 ? written : (fixedValues.length > 0 && own.length > 0 ? fixedValues : own).sort((a, b) => a - b);
   if (sorted.length === 0) return { colors: rows.map(() => fixed), positions: null, legend: null };
   const [min, max] = [sorted[0], sorted[sorted.length - 1]];
   // One value tells nothing apart: the rows take the layer's color, without a ramp in the legend.
   if (min === max) return { colors: rows.map(() => fixed), positions: null, legend: null };
   // A ramp the author picked (a palette) keeps numbers with a sign on that ramp, unless the scale asks for red to blue.
-  if (scale === "diverging" || (scale === undefined && !ownRamp && min < 0 && max > 0)) return divergingScale(column, nums, sorted, ends);
-  const log = scale === "log" ? min > 0 : scale === undefined && isSkewed(sorted);
+  if (scale === "diverging" || (scale === undefined && !ownRamp && !stops && min < 0 && max > 0)) return divergingScale(column, nums, sorted, ends, stops ?? DIVERGING);
+  const log = scale === "log" ? min > 0 : scale === undefined && written.length === 0 && isSkewed(sorted);
   const at = log ? Math.log : (v: number) => v;
-  const t = (v: number) => (max === min ? 1 : Math.min(1, Math.max(0, (at(v) - at(min)) / (at(max) - at(min)))));
+  const share = (v: number, from: number, to: number) => Math.min(1, Math.max(0, (at(v) - at(from)) / (at(to) - at(from))));
+  // The middle the author wrote is at the middle of the ramp.
+  const middle = written.length === 3 && written[1] > min && written[1] < max ? written[1] : undefined;
+  const t = (v: number) => (middle === undefined ? share(v, min, max) : (share(v, min, middle) + share(v, middle, max)) / 2);
+  const mid = middle ?? (log ? Math.sqrt(min * max) : undefined);
+  const clamped = { min: own.some((v) => v < min), max: own.some((v) => v > max) };
   const positions = nums.map((v) => (v === null ? 0 : t(v)));
   return {
-    colors: nums.map((v) => (v === null ? "#d4d4d4" : mix(ramp, t(v)))),
+    colors: nums.map((v) => (v === null ? NO_VALUE : mix(stops ?? ramp, t(v)))),
     positions,
-    legend: { column, min, max, colors: ramp, ...(log && { mid: Math.sqrt(min * max) }), ...(ends && { ends }) },
+    legend: { column, min, max, colors: stops ?? ramp, ...(mid !== undefined && { mid }), ...(written.length > 1 && { clamped }), ...(ends && { ends }) },
   };
 };
 
@@ -345,6 +415,11 @@ export const legendElement = (
         item.append(swatch(kind, c), label);
         section.append(item);
       });
+    }
+    if (legend.unknown) {
+      const item = div("display:flex;align-items:center;gap:4px;white-space:nowrap");
+      item.append(swatch(kind, legend.unknown.color), legend.unknown.label);
+      section.append(item);
     }
     box.append(section);
   });
@@ -459,11 +534,24 @@ const LINE_WIDTH = { fixed: 3, min: 1, max: 5 };
 /** Where the layer stands among the layers drawn together, for its color without a color column. */
 type LayerContext = { index?: number; locale?: string; tone?: Tone; palette?: MapColors; bbox?: Record<string, Bbox> | null };
 
+/** How a layer colors its rows. `ramp` is that of a layer that picks none, and `fixed` the color of a layer without a color column. */
+export const colorOptions = (layer: MapLayer, palette: MapColors, ramp: readonly string[], index: number, locale: string | undefined): ColorOptions & { fixed: string } => {
+  const { scale, ends, domain, colorDomain, colorRange, colorUnknown } = layer;
+  const bad = [...(colorRange ?? []), ...(colorUnknown === undefined ? [] : [colorUnknown])].find((c) => !/^#[0-9a-f]{6}$/i.test(c));
+  if (bad !== undefined) throw new Error(`Cannot read the color ${JSON.stringify(bad)}: write the colors of a map as #rrggbb`);
+  return {
+    scale, ends, domain, colorDomain, colorRange, colorUnknown, locale,
+    ramp: layer.palette ? PALETTES[layer.palette] : ramp,
+    ownRamp: layer.palette !== undefined,
+    series: palette.series,
+    fixed: colorRange?.at(-1) ?? (layer.palette ? PALETTES[layer.palette][1] : palette.layers[index % palette.layers.length]),
+  };
+};
+
 /** The colors, ramp positions and legend of a layer's rows. */
 const layerColors = (layer: MapLayer, rows: Rows, { index = 0, locale, tone, palette = mapColors(tone), bbox = null }: LayerContext) => {
-  const ramp = layer.palette ? PALETTES[layer.palette] : layerKind(layer, rows) === "line" ? palette.lines : palette.ramp;
-  const fixed = layer.palette ? PALETTES[layer.palette][1] : palette.layers[index % palette.layers.length];
-  return { fixed, ...colorScale(rows, layer.color, (i) => isPlaced(layer, rows[i], bbox), { scale: layer.scale, ramp, ownRamp: layer.palette !== undefined, series: palette.series, fixed, locale, ends: layer.ends, domain: layer.domain }) };
+  const options = colorOptions(layer, palette, layerKind(layer, rows) === "line" ? palette.lines : palette.ramp, index, locale);
+  return { fixed: options.fixed, ...colorScale(rows, layer.color, (i) => isPlaced(layer, rows[i], bbox), options) };
 };
 
 /** Points as GeoJSON. Rows without a valid position are left out. A feature's `row` is the index of its row. */

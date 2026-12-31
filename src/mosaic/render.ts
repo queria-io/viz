@@ -18,16 +18,18 @@ import { queriaMap, type MapContext, type MapOptions, type SearchFn } from "../m
 import { queriaTable, type TableOptions } from "./table.js";
 import { queriaKpi, queriaValue, type KpiOptions } from "./kpi.js";
 import type { ValueOptions } from "./value.js";
+import { steadyLines } from "./lines.js";
 import { linkPlot, type FocusPlot } from "./focus.js";
 import { dropReplaced } from "./include.js";
 import type { PlotLink } from "./link.js";
+import { type Edge, followThrough, type Through } from "./relations.js";
 import { keepLinks } from "./href.js";
 import { followingMenu } from "./menu.js";
 import { queriaSearch } from "./search.js";
 import { queriaRange, type RangeOptions } from "./range.js";
 import { keptSlider } from "./slider.js";
 import { argParams, argValues, declaredValue, isCompute, paramValue, tableStatements, type ComputeData, type ComputeFn, type ComputeTable } from "./compute.js";
-import { readersOf, usedData, withLook } from "./theme.js";
+import { fromNames, readersOf, usedData, withLook } from "./theme.js";
 import { setValues, splitValues } from "./selection-value.js";
 import { fitPlots, showError } from "./fit.js";
 import { placePlotLegends } from "./legend.js";
@@ -57,6 +59,9 @@ export type DrawOptions = {
   functions?: Readonly<Record<string, ComputeFn | SearchFn>>;
   /** Puts the whole behind the marks of a spec that a click filters */
   behind?: Wholes["behind"];
+  /** The relations of the document's data, and the Selections that filter other data by them */
+  edges?: readonly Edge[];
+  through?: readonly Through[];
   /** Called before computed data first change, when the recorded answers stop matching */
   onCompute?: () => void;
   /** Called when a plot cannot draw its rows, or the data cannot be made */
@@ -66,6 +71,11 @@ export type DrawOptions = {
    * those queries have none for them, and a miss would start DuckDB only to answer it.
    */
   canQuery?: (sql: string) => boolean;
+  /**
+   * Whether queries sent at the same moment are merged into one, as by default. Which ones are merged changes with the
+   * timing of each draw, so the SQL that is recorded or answered from a record must not be.
+   */
+  consolidate?: boolean;
 };
 
 /** Whether a spec, at any depth of hconcat and vconcat, needs a query of Queria's own before it is drawn */
@@ -101,6 +111,7 @@ export type DocApp = {
 export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<Record<string, unknown>>, options: DrawOptions): DocApp => {
   // The views are drawn at once, and their queries wait until the data are made: the data can take long (attaching
   // the datasets, an isochrone by car), and the maps and the inputs need none of it to show.
+  steadyLines();
   const setup = new Coordinator(options.connector, { logger: null });
   let ready: Promise<void> = Promise.resolve();
   function query(req: ArrowQueryRequest, o?: ConnectorQueryOptions): Promise<ArrowIPCBytes>;
@@ -110,7 +121,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     return req.type === "exec" ? options.connector.query(req, o) : options.connector.query(req, o);
   }
   const gated: Connector = { query };
-  const coordinator = new Coordinator(gated, { logger: null, preagg: { schema: options.schema } });
+  const coordinator = new Coordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
   const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
   const api = createAPIContext({
@@ -186,7 +197,10 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   let first = true;
   const drawOnce = async (targets: readonly Target[]): Promise<void> => {
     const specs = targets.map((t) => withLook(t.spec, { ...look, title: t.title }));
-    const fresh = Object.entries(usedData(data, specs)).filter(([name]) => !made.has(name));
+    const from = fromNames(specs);
+    // A selection made on another data reads the data between them, which may have no view.
+    const passed = (options.through ?? []).filter((t) => from.has(t.to)).flatMap((t) => t.reads.map((name) => ({ from: name })));
+    const fresh = Object.entries(usedData(data, [...specs, ...passed])).filter(([name]) => !made.has(name));
     const computed = fresh.filter((e): e is [string, ComputeData] => isCompute(e[1]));
     const tables = Object.fromEntries(fresh.filter(([, d]) => !isCompute(d)).map(([name, d]) => [name, { replace: true, ...d }]));
     computed.forEach(([name, d]) => functionOf(name, d));
@@ -232,6 +246,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       [...element.children].forEach(keepLinks);
       if (first) dropReplaced(active, declared);
       if (first) setValues(active, values);
+      if (first) followThrough(active, options.edges ?? [], options.through ?? []);
       first = false;
       const children = [...element.children] as HTMLElement[];
       group.forEach(({ link }, i) => {
@@ -289,6 +304,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     finalize: () => {
       finalized = true;
       coordinator.clear();
+      ctx.finalized = true;
       ctx.maps?.forEach((m) => m.remove());
       drawnInto.forEach((el) => el.replaceChildren());
     },

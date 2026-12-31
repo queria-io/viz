@@ -4,6 +4,7 @@
 import { isSelection, type MosaicClient, type Param, type Selection } from "@uwdata/mosaic-core";
 import type { DocBlock } from "./doc.js";
 import type { PlotLink } from "./link.js";
+import type { Through } from "./relations.js";
 
 type Spec = Record<string, unknown>;
 
@@ -37,8 +38,10 @@ export type Wholes = {
   behind: (spec: Spec) => Spec;
 };
 
-export const wholesOf = (blocks: readonly DocBlock[], links: ReadonlyMap<string, PlotLink>, params: Spec = {}): Wholes => {
-  const clicks = new Set([...blocks.flatMap((b) => (b.type === "spec" ? togglesOf(b.spec) : [])), ...[...links.values()].map((l) => l.as)]);
+export const wholesOf = (blocks: readonly DocBlock[], links: ReadonlyMap<string, PlotLink>, params: Spec = {}, through: readonly Through[] = []): Wholes => {
+  const made = new Set([...blocks.flatMap((b) => (b.type === "spec" ? togglesOf(b.spec) : [])), ...[...links.values()].map((l) => l.as)]);
+  // A click that filters another data by a relation is a click there too.
+  const clicks = new Set([...made, ...through.filter((t) => madeOf(t.source, params).some((n) => made.has(n))).map((t) => t.name)]);
   // Selections a view names without declaring them count too.
   const names = new Set([...Object.keys(params), ...clicks]);
   const wholes: Spec = Object.fromEntries(

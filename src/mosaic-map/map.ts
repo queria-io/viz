@@ -3,6 +3,8 @@
 import { clauseIntervals, clausePoint, clausePoints, isParam, isSelection, MosaicClient, Param, Selection } from "@uwdata/mosaic-core";
 import { type FilterExpr, avg, column, count, first, last, max, median, min, mode, Query, stddev, sum, variance, verbatim, type ExprNode } from "@uwdata/mosaic-sql";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
+import { DRAW_TOOLS, drawRegion, type DrawTool, isDrawingAt } from "./draw.js";
+import { insideSql, quote } from "./region.js";
 import { addMapLayers, areaCode, boundarySource, legendElement, linkCss, loadMaplibre, loadStyle, mapStyleUrl, styleLegends, type AddedMapLayer, type AreaLevel, type Basemap, type MapLayer } from "./layers.js";
 import type { MapColors } from "./palette.js";
 import type { Tone } from "./tone.js";
@@ -10,6 +12,7 @@ import type { Palette } from "./palette.js";
 import { arrowGeometry } from "./arrow.js";
 import { DeckPoints, gridRows, meshOf, type ArrowTable, type DotLayer } from "./points.js";
 import { wholeState } from "../mosaic/whole.js";
+import { sqlValue } from "../sql.js";
 
 type Value = string | number | boolean | null | Record<string, unknown> | unknown[];
 
@@ -41,8 +44,14 @@ export type MapMark = {
   label?: string;
   popup?: string[];
   name?: string;
-  colorScale?: "linear" | "log" | "categorical" | "diverging";
+  colorScale?: "linear" | "log" | "categorical" | "diverging" | "threshold";
   colorScheme?: Palette;
+  /** The categories in the order of their colors, the two ends (or the low end, the middle and the high end) of the numbers, or the cuts of a "threshold" scale */
+  colorDomain?: (string | number | boolean)[];
+  /** The colors, as #rrggbb or by role ("var(--queria-main)"). A mark without `fill` takes the last. */
+  colorRange?: string[];
+  /** The color of rows without a value, shown in the legend */
+  colorUnknown?: string;
   ends?: [string, string];
   legend?: boolean;
   visible?: boolean;
@@ -58,10 +67,12 @@ export type MapMark = {
  * columns), the rows inside the circle are selected. With `search` (the name of a function of `functions`), a search
  * box finds places: the function gets {q} and returns rows of `label`, `latitude` and `longitude`. `extent` selects the rows in
  * view, by `columns` (the latitude and longitude columns) or the latitude and longitude columns of the first mark that has them.
+ * `draw` puts tools on the map that draw a region (`tools`: "freehand" and "polygon"), and selects the rows inside it by the same columns.
  */
 export type MapInteractor =
   | { select: "toggle"; as: string | Selection; columns?: string[] }
   | { select: "extent"; as: string | Selection; columns?: [string, string] }
+  | { select: "draw"; as: string | Selection; columns?: [string, string]; tools?: DrawTool[] }
   | { select: "click"; latitude: string; longitude: string; radius?: number | string; as?: string | Selection; columns?: [string, string]; search?: string };
 
 /** A function a search box calls: rows of `label`, `latitude` and `longitude` for the words typed, near the map's center (`latitude`, `longitude`) */
@@ -102,6 +113,8 @@ export type MapContext = {
   mapKey?: string;
   /** Maps made so far, removed when the document is finalized */
   maps?: MapLibreMap[];
+  /** The document is finalized: a map whose style is still loading is not made, as nothing would remove it. */
+  finalized?: boolean;
   /** Work still running: maps loading before their layers connect, and layers drawing. settled() waits for it. */
   pending?: Set<Promise<unknown>>;
   /** The functions a search box calls, by name */
@@ -137,7 +150,7 @@ const channelName = (v: MapMark["fill"]): string | undefined => {
   return fn === "count" ? "count" : fn === "sql" ? "value" : String(arg);
 };
 
-const SCALES = { linear: "linear", log: "log", categorical: "category", diverging: "diverging" } as const;
+const SCALES = { linear: "linear", log: "log", categorical: "category", diverging: "diverging", threshold: "threshold" } as const;
 
 const PARAM = /\$([A-Za-z_][A-Za-z0-9_]*)/g;
 
@@ -245,6 +258,7 @@ class MapView {
     linkCss(maplibregl.getVersion());
     const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4, basemap = defaultBasemap(this.options.entries), layers } = this.options;
     const style = await loadStyle((names) => mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers: names }), layers, this.ctx.onError);
+    if (this.ctx.finalized) return new Promise(() => undefined);
     const map = new maplibregl.Map({
       container: this.element,
       style,
@@ -445,6 +459,9 @@ class LayerClient extends MosaicClient {
       ...(m.opacity !== undefined && { opacity: m.opacity }),
       ...(m.colorScale && { scale: SCALES[m.colorScale] }),
       ...(m.colorScheme && { palette: m.colorScheme }),
+      ...(m.colorDomain && { colorDomain: m.colorDomain }),
+      ...(m.colorRange && { colorRange: m.colorRange }),
+      ...(m.colorUnknown && { colorUnknown: m.colorUnknown }),
       ...(m.ends && { ends: m.ends }),
       ...(m.legend === false && { legend: false }),
       ...(this.domain && { domain: this.domain }),
@@ -547,15 +564,6 @@ class LayerClient extends MosaicClient {
 /** The column the arrows' geometry is drawn from */
 const ARROW = "__arrow";
 
-/** A string literal of SQL */
-const lit = (s: string): string => `'${s.replaceAll("'", "''")}'`;
-
-/** A Param's value written in SQL */
-const sqlValue = (v: unknown): string =>
-  v === null || v === undefined ? "NULL" : typeof v === "number" || typeof v === "bigint" ? String(v) : typeof v === "boolean" ? String(v).toUpperCase() : lit(String(v));
-
-const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
-
 /** Categories in order of first appearance, or every number, sorted: the scale reads their median. */
 const domainOf = (all: unknown[]): unknown[] => {
   const values = all.filter((v) => v !== null && v !== undefined);
@@ -656,6 +664,7 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
   // Looked up once a frame, however often the mouse moves: picking deck.gl's points reads back from the GPU.
   let moved: { point: { x: number; y: number }; buttons: number } | null = null;
   map.on("mousemove", (e) => {
+    if (isDrawingAt(map, e.lngLat)) return;
     const first = moved === null;
     moved = { point: e.point, buttons: e.originalEvent.buttons };
     if (!first) return;
@@ -670,6 +679,7 @@ const toggle = async (client: LayerClient, selection: Selection, columns?: strin
     });
   });
   map.on("click", (e) => {
+    if (isDrawingAt(map, e.lngLat)) return;
     const f = featureAt(e.point);
     // Picked once: picking deck.gl's points reads back from the GPU.
     const picked = client.pick(e.point);
@@ -754,6 +764,9 @@ const searchBox = (view: MapView, fn: SearchFn, coordinator: Coordinator, pick: 
               const li = Object.assign(document.createElement("li"), { role: "option", textContent: String(r.label ?? "") });
               li.style.cssText = "padding:6px 8px;cursor:pointer";
               li.onclick = () => {
+                // A search still waiting or running would open the list again over the place picked.
+                clearTimeout(timer);
+                asked++;
                 list.replaceChildren();
                 input.value = String(r.label ?? "");
                 pick(Number(r.latitude), Number(r.longitude));
@@ -820,7 +833,9 @@ const click = async (view: MapView, e: Extract<MapInteractor, { select: "click" 
     });
   };
   [latitude, longitude, radius].forEach((p) => p?.addEventListener("value", redraw));
-  map.on("click", (ev) => set(ev.lngLat.lat, ev.lngLat.lng));
+  map.on("click", (ev) => {
+    if (!isDrawingAt(map, ev.lngLat)) set(ev.lngLat.lat, ev.lngLat.lng);
+  });
   marker.on("dragend", () => {
     const at = marker.getLngLat();
     set(at.lat, at.lng);
@@ -835,12 +850,46 @@ const click = async (view: MapView, e: Extract<MapInteractor, { select: "click" 
   draw();
 };
 
+/** The latitude and longitude columns an interactor selects by: its own, or those of the first mark that has them */
+const placeColumns = (view: MapView, e: { select: string; columns?: [string, string] }): [string, string] => {
+  const first = view.layers.find((l) => l.mark.latitude && l.mark.longitude)?.mark;
+  const columns = e.columns ?? (first ? [first.latitude as string, first.longitude as string] : null);
+  if (!columns) throw new Error(`The "${e.select}" interactor needs "columns", or a mark with "latitude" and "longitude" before it`);
+  return columns as [string, string];
+};
+
+/** Select the rows inside the region drawn. A crossfilter leaves the map's own marks whole, so the region can be drawn again. */
+const draw = async (view: MapView, e: Extract<MapInteractor, { select: "draw" }>): Promise<void> => {
+  const { ctx } = view;
+  const unknown = e.tools?.find((t) => !DRAW_TOOLS.includes(t));
+  if (unknown || e.tools?.length === 0) throw new Error(`The "tools" of "draw" are ${DRAW_TOOLS.map((t) => `"${t}"`).join(" and ")}`);
+  const columns = placeColumns(view, e);
+  const selection = resolve(ctx, e.as, () => Selection.intersect());
+  if (!selection) throw new Error('The "draw" interactor needs "as", the Selection it sets');
+  const map = await view.ready;
+  const region = drawRegion(view.element, map, {
+    tools: e.tools,
+    tone: ctx.tone,
+    locale: ctx.locale,
+    onError: ctx.onError ?? console.error,
+    onRegion: (ring) =>
+      selection.update({
+        source,
+        clients: new Set(view.layers),
+        meta: { type: "region" },
+        fields: columns.map((c) => column(c)),
+        value: ring,
+        predicate: ring ? verbatim(insideSql(columns, ring)) : null,
+      }),
+  });
+  const source = { describe: () => (ctx.locale?.startsWith("ja") ? "囲んだ範囲" : "Region drawn"), reset: () => region.clear() };
+};
+
 /** Select the rows in view. The map's own marks are not filtered by it: they show the view anyway. */
 const extent = async (view: MapView, e: Extract<MapInteractor, { select: "extent" }>): Promise<void> => {
   const selection = resolve(view.ctx, e.as, () => Selection.intersect());
-  const first = view.layers.find((l) => l.mark.latitude && l.mark.longitude)?.mark;
-  const columns = e.columns ?? (first ? [first.latitude as string, first.longitude as string] : null);
-  if (!selection || !columns) throw new Error('The "extent" interactor needs "columns", or a mark with "latitude" and "longitude" before it');
+  const columns = placeColumns(view, e);
+  if (!selection) throw new Error('The "extent" interactor needs "as", the Selection it sets');
   const map = await view.ready;
   const update = (): void => {
     const b = view.bounds();
@@ -889,6 +938,10 @@ export const queriaMap = (coordinator: Coordinator, ctx: MapContext, options: Ma
     }
     if (e.select === "click") {
       void click(view, e, coordinator).catch((err: unknown) => console.error(err));
+      return;
+    }
+    if (e.select === "draw") {
+      void draw(view, e).catch((err: unknown) => (ctx.onError ?? console.error)(err));
       return;
     }
     if (e.select === "extent") {

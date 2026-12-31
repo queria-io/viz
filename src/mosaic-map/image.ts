@@ -70,9 +70,9 @@ export const legendSvg = (entries: readonly LegendEntry[], tone: Tone, { locale,
         parts.push(text(x, y, `← ${legend.ends[0]}`, { bold: true }), text(x + 120, y, `${legend.ends[1]} →`, { bold: true, anchor: "end" }));
         y += LINE;
       }
-      return;
     }
-    legend.items.forEach(({ label, color: c }) => {
+    const items = [...("items" in legend ? legend.items : []), ...(legend.unknown ? [legend.unknown] : [])];
+    items.forEach(({ label, color: c }) => {
       parts.push(swatch(kind, c, x, y), text(x + 14, y, label));
       widths.push(14 + textWidth(label, SIZE));
       y += LINE;
