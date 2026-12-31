@@ -1,6 +1,7 @@
 import type { Connection, Dataset } from "../client.js";
 import type { Tables, Rows, Types } from "./types.js";
 import { typed, schemaOf } from "./schema.js";
+import { decimalNumber, decimalType } from "./numeric.js";
 import { encode } from "./arrow-types.js";
 import { describeQuery, runSQL, statements } from "./dialect.js";
 
@@ -12,7 +13,15 @@ type Options = { signal?: AbortSignal };
 export type SqlConnection = Pick<Connection, "arrow" | "sources"> & { dispose(): void };
 
 function memory(rows: Rows, columns: string[], types: Types): Tables[string] {
-  if (rows.length) return typed(rows, types);
+  if (rows.length) {
+    const decimals = columns.filter(k => decimalType(types[k]));
+    if (!decimals.length) return typed(rows, types);
+    return typed(rows.map(row => {
+      const copy = { ...row };
+      for (const k of decimals) if (row[k] != null) copy[k] = decimalNumber(row[k], types[k]);
+      return copy;
+    }), types);
+  }
   return {
     columns,
     types,

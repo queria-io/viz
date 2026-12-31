@@ -1,3 +1,4 @@
+import { decimalNumber, decimalType, numericExpression } from "./numeric.js";
 import type { ExprNode, Statement } from "squirreling";
 import type { EmptyTable, Rows, Tables, Types } from "./types.js";
 
@@ -42,7 +43,11 @@ export function literal(value: unknown, text = ""): Hint {
     case "bigint": return "BIGINT";
     case "number": {
       const fixed = /^-?(\d*)\.(\d*)$/.exec(text);
-      if (fixed) return decimal(fixed[1].length + fixed[2].length, fixed[2].length);
+      if (fixed) {
+        const width = fixed[1].length + fixed[2].length;
+        if (width > 38) throw RangeError("Unsupported DECIMAL literal");
+        return decimal(width, fixed[2].length);
+      }
       if (/e/i.test(text) || !Number.isInteger(value)) return "DOUBLE";
       return value >= -2147483648 && value <= 2147483647 ? "INTEGER" : "BIGINT";
     }
@@ -94,7 +99,7 @@ function functionType(e: Extract<ExprNode, { type: "function" | "window" }>, arg
 
 // Propagate SQL types through the parsed query before executing it. In particular,
 // values alone cannot distinguish INTEGER from BIGINT or a null from a typed null.
-export function project(ast: Statement, { tables, query }: { tables: Tables; query: string }): Projection {
+export function project(ast: Statement, { tables, query }: { tables: Tables; query: string }, execute = false): Projection {
   type Fields = Map<string, Hint>;
   const fieldsOf = (cols: Projection): Fields => {
     const fields: Fields = new Map();
@@ -126,31 +131,71 @@ export function project(ast: Statement, { tables, query }: { tables: Tables; que
     if (from?.type === "table") source(from.alias, from.table);
     for (const join of node.joins) source(join.alias, join.table, join.subquery?.query);
 
-    function expr(e?: ExprNode): Hint {
+    // Type-check each expression before lowering it to the corresponding scalar
+    // function. A sum used directly by division is converted to DOUBLE in DuckDB.
+    function expr(e?: ExprNode): Hint { return infer(e, false); }
+    function infer(e: ExprNode | undefined, floating: boolean): Hint {
       if (!e) return;
+      function lower(types: Hint[]) {
+        if (!execute || !e) return;
+        const replacement = numericExpression(e, types, floating);
+        if (replacement) {
+          for (const key of Object.keys(e)) Reflect.deleteProperty(e, key);
+          Object.assign(e, replacement);
+        }
+      }
       switch (e.type) {
         case "subquery": return select(e.subquery, env)[0]?.[1];
         case "identifier": return e.prefix ? sources.get(e.prefix)?.get(e.name) : fields.get(e.name);
-        case "literal": return literal(e.value, query.slice(e.positionStart, e.positionEnd));
+        case "literal": {
+          const text = query.slice(e.positionStart, e.positionEnd);
+          const type = literal(e.value, text);
+          if (execute && typeof e.value === "number") {
+            if (type && decimalType(type)) decimalNumber(text, type);
+            else if (/^-?\d+$/.test(text) && !Number.isSafeInteger(e.value)) throw RangeError("Unsafe integer literal");
+          }
+          return type;
+        }
         case "cast": {
           const type = e.toType.toUpperCase();
+          lower([expr(e.expr)]);
           if (type === "INT") return "INTEGER";
           if (type === "REAL") return "FLOAT";
           if (type === "BOOL") return "BOOLEAN";
           return type === "STRING" || type === "TEXT" ? "VARCHAR" : type;
         }
-        case "case": return e.whenClauses.reduce<Hint>((t, c) => common(t, expr(c.result)), expr(e.elseResult));
-        case "unary": return e.op === "-" ? expr(e.argument) : "BOOLEAN";
-        case "binary":
+        case "case":
+          expr(e.caseExpr);
+          e.whenClauses.forEach(c => expr(c.condition));
+          return e.whenClauses.reduce<Hint>((t, c) => common(t, expr(c.result)), expr(e.elseResult));
+        case "unary": {
+          const type = expr(e.argument);
+          return e.op === "-" ? type : "BOOLEAN";
+        }
+        case "binary": {
+          const left = infer(e.left, e.op === "/"), right = infer(e.right, e.op === "/");
           if (e.op === "||") return "VARCHAR";
           if (e.op === "/") return "DOUBLE";
-          return ["+", "-", "*", "%"].includes(e.op) ? common(expr(e.left), expr(e.right), e.op) : "BOOLEAN";
+          const { op } = e;
+          lower([left, right]);
+          return ["+", "-", "*", "%"].includes(op) ? common(left, right, op) : "BOOLEAN";
+        }
         case "function":
-        case "window": return functionType(e, e.args.map(expr));
-        case "in":
-        case "in valuelist":
+        case "window": {
+          if (e.type === "function") expr(e.filter);
+          else {
+            e.orderBy.forEach(o => expr(o.expr));
+            e.partitionBy.forEach(expr);
+          }
+          const args = e.args.map(expr);
+          const type = functionType(e, args);
+          lower(args);
+          return type;
+        }
+        case "in": expr(e.expr); select(e.subquery, env); return "BOOLEAN";
+        case "in valuelist": expr(e.expr); e.values.forEach(expr); return "BOOLEAN";
         case "exists":
-        case "not exists": return "BOOLEAN";
+        case "not exists": select(e.subquery, env); return "BOOLEAN";
       }
     }
 
@@ -164,6 +209,11 @@ export function project(ast: Statement, { tables, query }: { tables: Tables; que
         if (col.alias && !fields.has(col.alias)) fields.set(col.alias, type);
       }
     }
+    expr(node.where);
+    expr(node.having);
+    node.joins.forEach(j => expr(j.on));
+    node.groupBy.forEach(expr);
+    node.orderBy.forEach(o => expr(o.expr));
     return result;
   }
   return select(ast, new Map());

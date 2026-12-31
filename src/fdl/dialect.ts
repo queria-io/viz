@@ -1,3 +1,4 @@
+import { numericFunctions, decimalNumber, decimalType } from "./numeric.js";
 import { typed, literal, common, project } from "./schema.js";
 import { parseSql, tokenizeSql, executeSql, collect } from "squirreling";
 import type {
@@ -97,6 +98,7 @@ function tupleFilters(t: Token[], edits: Edit[]) {
 }
 
 const functions: Record<string, UserDefinedFunction> = {
+  ...numericFunctions,
   __viz_tuple: {
     arguments: { min: 2, max: 32 },
     apply: (...parts) => {
@@ -170,7 +172,8 @@ function translate(sql: string, base: Tables, schema: string) {
         else if (v.type === "number") {
           const n = Number(v.value);
           if (!Number.isFinite(n) || Math.abs(n) > Number.MAX_SAFE_INTEGER) throw Error("Unsafe numeric literal");
-          row.push(n);
+          const type = literal(n, v.value);
+          row.push(type && decimalType(type) ? decimalNumber(v.value, type) : n);
         } else if (isWord(v, "NULL")) row.push(null);
         else if (isWord(v, "TRUE") || isWord(v, "FALSE")) row.push(isWord(v, "TRUE"));
         else throw Error("VALUES supports scalar literals only");
@@ -241,7 +244,7 @@ export async function runSQL(sql: string, tables: Tables, schema: string, signal
     }
     for (const child of Object.values(node)) windowAliases(child);
   }
-  const projected = project(ast, options);
+  const projected = project(ast, options, true);
   windowAliases(ast);
   const r = executeSql({ tables: options.tables as ExecuteSqlOptions["tables"], query: ast, functions, signal });
   const rows = await collect(r);
