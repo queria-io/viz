@@ -1,3 +1,4 @@
+import type { ViewerSelections } from "../runtime-selection.js";
 import type { Connection, Dataset } from "../client.js";
 import type { Tables, Rows, Types } from "./types.js";
 import { typed, schemaOf } from "./schema.js";
@@ -9,7 +10,7 @@ export type Materialized = {
   tables: Record<string, { rows: Rows; columns: string[]; types: Types }>;
   sources?: Dataset[];
 };
-type Options = { signal?: AbortSignal; castDecimalToDouble?: boolean };
+type Options = { selections?: ViewerSelections; signal?: AbortSignal; castDecimalToDouble?: boolean };
 export type SqlConnection = Pick<Connection, "arrow" | "sources"> & {
   load(name: string, table: Materialized["tables"][string], schema: string): void;
   dispose(): void;
@@ -55,7 +56,7 @@ function describe(sql: string, tables: Tables, schema: string) {
 }
 
 /** A document schema owns its derived tables. The projected input tables are shared read-only. */
-export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { signal, castDecimalToDouble = true }: Options = {}): SqlConnection {
+export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { signal, selections, castDecimalToDouble = true }: Options = {}): SqlConnection {
   const raw: Tables = Object.create(null),
     scopes = new Map<string, Tables>();
   const quote = (id: string) => '"' + id.replaceAll('"', '""') + '"';
@@ -143,7 +144,7 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
       return new Uint8Array();
     }
     if (!/^\s*(SELECT|WITH)\s/i.test(sql)) throw Error("Unsupported SQL: " + sql.slice(0, 55));
-    const result = await run(sql);
+    const result = await runSQL(sql, tables, schema, signal, selections);
     return encode(result.rows, result.columns, result.types, { castDecimalToDouble });
   };
   return {
@@ -154,6 +155,7 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
       const tables = scope(schema);
       const value = memory(rows, columns, types);
       invalidate(tables);
+      if (Array.isArray(value)) selections?.register(value);
       tables[name] = value;
     },
     async sources() {

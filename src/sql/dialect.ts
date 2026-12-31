@@ -1,3 +1,4 @@
+import type { ViewerSelections } from "../runtime-selection.js";
 import { numericFunctions, decimalNumber, decimalType } from "./numeric.js";
 import { typed, literal, common, project } from "./schema.js";
 import { parseSql, tokenizeSql, executeSql, collect } from "squirreling";
@@ -219,7 +220,7 @@ export function describeQuery(sql: string, tables: Tables, schema: string) {
   return project(parseSql({ query: options.query, functions }), options);
 }
 
-export async function runSQL(sql: string, tables: Tables, schema: string, signal?: AbortSignal) {
+export async function runSQL(sql: string, tables: Tables, schema: string, signal?: AbortSignal, selections?: ViewerSelections) {
   const options = translate(sql, tables, schema);
   // DuckDB can reference an earlier projection alias in a window sort key.
   const ast = parseSql({ query: options.query, functions });
@@ -246,8 +247,11 @@ export async function runSQL(sql: string, tables: Tables, schema: string, signal
   }
   const projected = project(ast, options, true);
   windowAliases(ast);
+  const plan = selections?.plan(ast, options.tables);
+  if (plan && "result" in plan) return plan.result;
   const r = executeSql({ tables: options.tables as ExecuteSqlOptions["tables"], query: ast, functions, signal });
   const rows = await collect(r);
+  plan?.remember(rows);
   const generated = r.columns.filter(
     (c) =>
       /^__window_\d+$/.test(c) &&
