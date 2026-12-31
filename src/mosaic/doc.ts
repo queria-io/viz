@@ -4,7 +4,7 @@ import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
 import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
 import { isTheme, type Theme, themeOf, type ThemeSetting } from "../render/themes.js";
-import { bytesOf, hasMerged, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, type Recorded } from "./connector.js";
+import { bytesOf, hasMerged, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, recordTables, tableFallback, type TableConnection, type Recorded } from "./connector.js";
 import type { ComputeData, ComputeFn } from "./compute.js";
 import type { SearchFn } from "../mosaic-map/map.js";
 import { linkDoc } from "./link.js";
@@ -57,10 +57,12 @@ export type RenderDocOptions = {
   /** Loaded once per document containing maps. The main entry supplies this by default. */
   loadMap?: () => Promise<Pick<typeof import("../mosaic-map/map.js"), "queriaMap">>;
   /** Runs the SQL. Needed unless every query has a recorded answer, or the marks are given their rows. */
-  connection?: Pick<Connection, "arrow" | "sources">;
+  connection?: Pick<Connection, "arrow" | "sources"> & Partial<TableConnection>;
+  /** Open only on a miss in a record with tables. The caller validates the document and its versions. */
+  tableConnection?: () => TableConnection | Promise<TableConnection>;
   /**
-   * Recorded answers: queries are answered from them, and the others go to the connection. With a connection, they
-   * are used only when every dataset is still at the version they were recorded from.
+   * Check the document and its versions before supplying a record with tables. For legacy
+   * answers-only records the connection still checks the current versions and handles misses.
    */
   recorded?: Recorded;
   /** A Mosaic Connector of your own, used instead of the connection. */
@@ -340,6 +342,8 @@ const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, narr
   return { frames, selected };
 };
 
+let replayId = 0;
+
 /** The connector of a document drawn without a connection: SQL it still sends, such as a search box's, fails with a clear message. */
 const noConnector = {
   query: async ({ type, sql }: { type: string; sql: string }) => {
@@ -461,12 +465,19 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
     });
   };
   const data = doc.data ?? {};
-  // The params are part of the name: two documents with the same data but other values compute tables of their own.
-  const schema = `q_${hashOf(JSON.stringify([usedData(data, [...read, ...through.flatMap((t) => t.reads.map((from) => ({ from })))]), source.params ?? {}]))}`;
+  const names = Object.keys(data).filter((name) => data[name].type === "table");
+  const tables = options.recorded?.tables;
+  if (tables && (names.length !== Object.keys(tables).length || names.some((name) => !Object.hasOwn(tables, name))))
+    throw Error("Recorded tables do not match the document");
+  // Replays of different snapshots can coexist on the same page without sharing mutable tables.
+  const schema = tables ? `q_replay_${++replayId}` : `q_${hashOf(JSON.stringify([usedData(data, [...read, ...through.flatMap((t) => t.reads.map((from) => ({ from })))]), source.params ?? {}]))}`;
   const live = options.connector ?? (options.connection ? queriaConnector(options.connection, { schema }) : undefined);
   const versions = async () => versionsOf((await options.connection?.sources()) ?? []);
-  const fresh = options.recorded && options.connection ? sameVersions(options.recorded.versions, await versions()) : true;
-  const replay = options.recorded && fresh ? replayConnector(options.recorded.answers, { fallback: live }) : undefined;
+  const fresh = !tables && options.recorded && options.connection ? sameVersions(options.recorded.versions, await versions()) : true;
+  const open = options.tableConnection ?? (options.connection?.loadTable ? () => options.connection as TableConnection : undefined);
+  const restored = tables && open ? tableFallback(tables, schema, open) : undefined;
+  const fallback = tables ? restored : live;
+  const replay = options.recorded && fresh ? replayConnector(options.recorded.answers, { fallback }) : undefined;
   // A document whose marks are given their rows sends no SQL, and needs no connection.
   const reads = read.some((spec) => fromNames(spec).size > 0);
   if (!replay && !live && reads) throw new Error("renderDoc needs a connection, a connector or recorded answers");
@@ -495,6 +506,7 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
     onError: options.onError,
     // Records made before queries were kept apart have merged ones.
     consolidate: replay && options.recorded ? hasMerged(options.recorded.answers) : !options.record,
+    restored: !!tables,
     canQuery: replay ? (sql) => replay.has(sql) : undefined,
     // Recorded answers are of the first view: once computed data change, the queries go to DuckDB.
     onCompute: () => {
@@ -510,7 +522,22 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
       await drawing;
       await drawn.settled();
     },
-    recorded: async () => ({ versions: await versions(), answers: { ...recorder?.answers } }),
+    recorded: async () => {
+      if (recorder) {
+        await drawing;
+        await drawn.settled();
+      }
+      const answers = { ...recorder?.answers };
+      const result: Recorded = { versions: tables ? options.recorded!.versions : await versions(), answers };
+      if (recorder && (tables || (!replay && await drawn.prepareRecording(names)))) {
+        const snapshot = tables ?? await recordTables(base, names);
+        if (snapshot) {
+          result.tables = snapshot;
+          if (!tables) result.versions = await versions();
+        }
+      }
+      return result;
+    },
     // Sent past the recorder: a query of the page's own, such as a row count, is not part of the document's record.
     query: async (sql) => {
       const { tableFromIPC } = await import("@uwdata/flechette");
@@ -520,6 +547,7 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
     finalize: () => {
       metadata?.stop();
       drawn.finalize();
+      restored?.release();
       // Another document may have been drawn into the element since: leave it there.
       if (root !== null && root.parentNode === el) el.replaceChildren();
     },

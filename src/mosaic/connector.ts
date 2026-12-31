@@ -1,6 +1,6 @@
 import { unbase64 } from "../base64.js";
 import type { Connector } from "@uwdata/mosaic-core";
-import type { Connection } from "../client.js";
+import type { Connection, TableConnection } from "../client.js";
 
 type Request = { type: string; sql: string };
 
@@ -47,9 +47,55 @@ export const recordingConnector = (inner: Connector): Connector & { answers: Ans
 
 /**
  * The answers recorded from a document, with the version of each dataset they were read from (qualified name to
- * version ID). A document whose datasets have moved on since is drawn by DuckDB instead.
+ * version ID). The caller validates versions before replaying a snapshot with tables.
  */
-export type Recorded = { versions: Record<string, string>; answers: Answers };
+export type Recorded = {
+  versions: Record<string, string>;
+  answers: Answers;
+  /** Complete Arrow IPC streams keyed by the document's table names. */
+  tables?: Record<string, string>;
+};
+
+export type { TableConnection };
+
+/** Capture bounded snapshots outside the answer recorder. Never keep a partial set. */
+export async function recordTables(inner: Connector, names: string[]): Promise<Answers | undefined> {
+  if (!names.length) return;
+  const { tableFromIPC } = await import("@uwdata/flechette");
+  const tables: Answers = Object.create(null);
+  for (const name of names) {
+    const sql = 'SELECT * FROM "' + name.replaceAll('"', '""') + '" LIMIT 10001';
+    const bytes = bytesOf(await inner.query({ type: "arrow", sql }));
+    if (tableFromIPC(bytes).numRows > 10000) return;
+    tables[name] = base64(bytes);
+  }
+  return tables;
+}
+
+/** Restore once, including when several charts miss concurrently. Only derived SQL reaches this connector. */
+export function tableFallback(
+  tables: Answers, schema: string, open: () => TableConnection | Promise<TableConnection>,
+): Connector & { release(): void } {
+  let ready: Promise<TableConnection> | undefined;
+  let opened: TableConnection | undefined;
+  const restore = async () => {
+    const db = await open();
+    opened = db;
+    for (const [name, text] of Object.entries(tables))
+      await db.loadTable(name, unbase64(text), { schema });
+    return db;
+  };
+  return {
+    release() {
+      void ready?.finally(() => opened?.releaseSchema?.(schema)).catch(() => undefined);
+    },
+    query: async ({ type, sql }: Request) => {
+      const db = await (ready ??= restore());
+      const bytes = await db.arrow(sql, { schema });
+      return type === "exec" ? undefined : bytes;
+    },
+  } as Connector & { release(): void };
+}
 
 /** The version ID of each dataset, from the catalog URL the API returned (`?v=`) */
 export const versionsOf = (datasets: readonly { qualified_name: string; catalog_url: string; versioned_catalog_url?: string }[]): Record<string, string> =>
