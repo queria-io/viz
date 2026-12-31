@@ -21,6 +21,19 @@ export const isCodeColumn = (name: string): boolean =>
 
 const bigintSafe = (_: string, x: unknown) => (typeof x === "bigint" ? x.toString() : x);
 
+// Reuse Intl instances across cells without retaining an unbounded set of locales.
+const numbers = new Map<string, Intl.NumberFormat>();
+function numberFormat(locale: string | undefined, grouping: boolean, digits: number) {
+  const key = `${locale ?? ""}:${grouping}:${digits}`;
+  let format = numbers.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { useGrouping: grouping, minimumFractionDigits: digits, maximumFractionDigits: digits });
+    if (numbers.size >= 64) numbers.clear();
+    numbers.set(key, format);
+  }
+  return format;
+}
+
 // Every digit of the shortest text that reads back as the same number, grouped in the locale. Numbers that
 // JavaScript writes with an exponent (under 1e-6, 1e21 and over) keep it, as do ones with more decimals than Intl
 // takes.
@@ -29,7 +42,7 @@ const numberText = (v: number, grouping: boolean, locale: string | undefined): s
   const decimals = plain.split(".")[1]?.length ?? 0;
   return /[eE]|NaN|Infinity/.test(plain) || decimals > 20
     ? plain
-    : v.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: grouping });
+    : numberFormat(locale, grouping, decimals).format(v);
 };
 
 // A date in ISO 8601: the day only for a DATE column, the time too for the others. A date JavaScript cannot hold
@@ -51,7 +64,7 @@ export const cellText = (v: unknown, grouping = true, locale?: string, day = fal
     : typeof v === "number"
       ? numberText(v, grouping && !(Number.isInteger(v) && Math.abs(v) < 10000), locale)
       : typeof v === "bigint"
-        ? v.toLocaleString(locale, { useGrouping: grouping && (v >= 10000n || v <= -10000n) })
+        ? numberFormat(locale, grouping && (v >= 10000n || v <= -10000n), 0).format(v)
         : v instanceof Date
           ? dateText(v, day)
           : typeof v === "object" ? JSON.stringify(v, bigintSafe) : String(v);
@@ -63,7 +76,7 @@ const link = (url: string): HTMLElement =>
   Object.assign(document.createElement("a"), { href: url, textContent: url, title: url, target: "_blank", rel: "noopener noreferrer" });
 
 /** The options of Mosaic's table input, as a spec writes them */
-export type TableOptions = NonNullable<ConstructorParameters<typeof Table>[0]>;
+export type TableOptions = NonNullable<ConstructorParameters<typeof Table>[0]> & { virtualRows?: boolean };
 
 type Format = (v: unknown) => string | HTMLElement;
 
@@ -118,6 +131,11 @@ class QueriaTableInput extends Table {
   ) {
     super({ ...options, format: formatOf(own, locale) });
     this.first = this.limit;
+    this.windowed = options.virtualRows === true && !options.format;
+    if (this.windowed) {
+      this.element.addEventListener("scroll", () => this.drawWindow(), { passive: true });
+      this.body.classList.add("queria-window");
+    }
   }
 
   // The rows of the first query. Later queries fetch at least NEXT_BATCH rows, so a table that starts from a few rows
@@ -155,6 +173,16 @@ class QueriaTableInput extends Table {
   override queryResult(data: Parameters<Table["queryResult"]>[0]): this {
     const fields: { name: string; metadata?: Map<string, string> | null }[] = data?.schema?.fields ?? [];
     for (const f of fields) if (f.metadata?.get("ARROW:extension:name") === GEOARROW_WKB) this.geometries.add(f.name);
+    if (this.windowed && !this.isPending) {
+      this.body.style.removeProperty("--before");
+      this.body.style.removeProperty("--after");
+      this.element.scrollTop = 0;
+      this.offsets = [];
+      this.total = 0;
+      this.start = 0;
+      this.rowHeight = 0;
+      this.renderedTotal = -1;
+    }
     return super.queryResult(data);
   }
 
@@ -193,15 +221,96 @@ class QueriaTableInput extends Table {
     }
   }
 
+  // Batches remain in Mosaic for selections and reverse scrolling. Only the visible
+  // slice and six extra rows on each side get cells. The first batch may be short.
+  private readonly windowed: boolean;
+  private offsets: number[] = [];
+  private total = 0;
+  private start = 0;
+  private rowHeight = 0;
+  private renderedTotal = -1;
+
+  private makeRow(index: number) {
+    const batch = this.offsets.findLastIndex(start => start <= index);
+    const columns = this.data[batch].columns;
+    const row = Object.assign(document.createElement("tr"), { __row__: index });
+    row.setAttribute("aria-rowindex", String(index + 2));
+    for (let j = 0; j < this.schema.length; j++) {
+      const value = columns[this.schema[j].column][index - this.offsets[batch]];
+      const cell = row.insertCell();
+      if (value == null) continue;
+      const formatted: string | HTMLElement = this.formats[j](value);
+      if (typeof formatted === "string") {
+        cell.textContent = formatted;
+        cell.title = formatted;
+      }
+      else cell.append(formatted);
+    }
+    return row;
+  }
+
+  private drawWindow() {
+    const { body, element, total } = this;
+    // Measure an actual single-line row (including fractional pixels). Detached
+    // tables are measured again on the next scroll or page update.
+    if (total && !body.firstChild) body.append(this.makeRow(0));
+    const height = body.rows[0]?.getBoundingClientRect().height || this.rowHeight;
+    const first = height ? Math.floor(element.scrollTop / height) : 0;
+    // Start on an even index so alternating stripes keep their parity.
+    const start = 2 * Math.floor(Math.max(0, Math.min(total - 1, first - 6)) / 2);
+    // Before the first batch fills the viewport, clientHeight covers only the
+    // header and the measurement row. Use Mosaic's configured pixel height.
+    const viewport = Math.max(element.clientHeight, Number.parseFloat(element.style.maxHeight) || 0);
+    const end = Math.min(total, height ? first + Math.ceil(viewport / height) + 7 : total);
+    const oldEnd = this.start + body.rows.length;
+    if (start === this.start && end === oldEnd && height === this.rowHeight && total === this.renderedTotal) return;
+    this.renderedTotal = total;
+    this.rowHeight = height;
+    const top = document.createDocumentFragment();
+    const bottom = document.createDocumentFragment();
+    for (let i = start; i < Math.min(end, this.start); i++) top.append(this.makeRow(i));
+    for (let i = Math.max(start, oldEnd); i < end; i++) bottom.append(this.makeRow(i));
+    for (let i = this.start; i < Math.min(start, oldEnd); i++) body.firstChild?.remove();
+    for (let i = oldEnd; i > Math.max(end, this.start); i--) body.lastChild?.remove();
+    body.prepend(top);
+    body.append(bottom);
+    // Anchor horizontal positions to the first screen. Otherwise each new
+    // window of values can shift the columns under the pointer.
+    const header = this.tbl.tHead?.rows[0];
+    if (height && header && total > end && !this.tbl.style.tableLayout) {
+      const cells = Array.from<HTMLTableCellElement>(header.cells);
+      const widths = cells.map(cell => cell.getBoundingClientRect().width);
+      const width = this.tbl.getBoundingClientRect().width;
+      if (width && widths.every(w => w > 0)) {
+        cells.forEach((cell, i) => { cell.style.width = widths[i] + "px"; });
+        this.tbl.style.width = width + "px";
+        this.tbl.style.minWidth = "100%";
+        this.tbl.style.tableLayout = "fixed";
+      }
+    }
+    this.start = start;
+    body.style.setProperty("--before", (start * height) + "px");
+    body.style.setProperty("--after", ((total - end) * height) + "px");
+  }
+
   // Rows that do not fill the table give no scroll to load more on, such as a short record (tableAnswers with a
   // small rowBatch). The next rows are then fetched when the reader wheels or swipes over the table.
   override update(): this {
-    super.update();
-    // Mosaic numbers the rows of a batch from the batch size times its place; number them from the rows before it
-    const n = this.data.length - 1;
-    const count = (this.data[n] as { numRows: number }).numRows;
-    const start = this.starts()[n];
-    [...this.body.children].slice(start, start + count).forEach((tr, i) => Object.assign(tr, { __row__: start + i }));
+    if (this.windowed) {
+      const batch = this.data.at(-1);
+      this.offsets.push(this.total);
+      this.total += batch.numRows;
+      this.loaded = batch.numRows < this.limit;
+      this.tbl.setAttribute("aria-rowcount", String(this.total + 1));
+      this.drawWindow();
+      this.isPending = false;
+    } else {
+      super.update();
+      const n = this.data.length - 1;
+      const count = this.data[n].numRows;
+      const start = this.starts()[n];
+      for (let i = 0; i < count; i++) Object.assign(this.body.children[start + i], { __row__: start + i });
+    }
     const el = this.element;
     // One pair of listeners at a time: the ones of an earlier batch go before the next are added.
     const stop = () => {
@@ -255,6 +364,10 @@ class QueriaTableInput extends Table {
 const muted = "var(--queria-table-muted,color-mix(in srgb,currentColor 55%,transparent))";
 const STYLE = `
 .queria-table{font:var(--queria-table-font,14px/1.5 system-ui,sans-serif)}
+.queria-window{overflow-anchor:none}
+.queria-window::before,.queria-window::after{content:"";display:table-row}
+.queria-window::before{height:var(--before,0px)}
+.queria-window::after{height:var(--after,0px)}
 .queria-table table{width:100%;border-collapse:separate;border-spacing:0}
 .queria-table th,.queria-table td{box-sizing:border-box;padding:6px 12px;border-bottom:1px solid var(--queria-table-border,color-mix(in srgb,currentColor 15%,transparent));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:var(--queria-table-cell-width,24em);vertical-align:top}
 .queria-table th{position:sticky;top:0;z-index:1;font-weight:600;text-align:left;cursor:pointer;background:var(--queria-table-header-background,Canvas)}
