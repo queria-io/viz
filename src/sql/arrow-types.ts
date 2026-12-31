@@ -1,11 +1,11 @@
 import {
   type DataType, type DecimalType, Type, TimeUnit, tableFromArrays, tableToIPC, decimal128, float32, float64,
-  int8, int16, int32, int64, uint8, uint16, uint32, uint64, utf8, bool, dateDay, timeMicrosecond, timestamp, binary,
+  int8, int16, int32, int64, uint8, uint16, uint32, uint64, utf8, bool, dateDay, timeMicrosecond, timestamp, binary, nullType,
 } from "@uwdata/flechette";
 import type { Rows, Types } from "./types.js";
 
 const scalar = new Map<string, DataType>(Object.entries({
-  VARCHAR: utf8(), TEXT: utf8(), BOOLEAN: bool(), BLOB: binary(),
+  NULL: nullType(), VARCHAR: utf8(), TEXT: utf8(), BOOLEAN: bool(), BLOB: binary(),
   TINYINT: int8(), SMALLINT: int16(), INT: int32(), INTEGER: int32(), BIGINT: int64(),
   UTINYINT: uint8(), USMALLINT: uint16(), UINTEGER: uint32(), UBIGINT: uint64(),
   // The standard connection returns HUGEINT as Decimal128 even when it casts DECIMAL to DOUBLE.

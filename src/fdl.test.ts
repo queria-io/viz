@@ -2,7 +2,7 @@ import { tableFromIPC } from "@uwdata/flechette";
 import { afterEach, expect, expectTypeOf, it, vi } from "vitest";
 import { fdlConnection, type Input, type FdlOptions } from "./fdl.js";
 
-import { sqlConnection } from "./fdl/connection.js";
+import { sqlConnection } from "./sql/connection.js";
 import { versionsOf } from "./mosaic/connector.js";
 import * as fdl from "@queria-io/fdl";
 

@@ -9,8 +9,11 @@ export type Materialized = {
   tables: Record<string, { rows: Rows; columns: string[]; types: Types }>;
   sources?: Dataset[];
 };
-type Options = { signal?: AbortSignal };
-export type SqlConnection = Pick<Connection, "arrow" | "sources"> & { dispose(): void };
+type Options = { signal?: AbortSignal; castDecimalToDouble?: boolean };
+export type SqlConnection = Pick<Connection, "arrow" | "sources"> & {
+  load(name: string, table: Materialized["tables"][string], schema: string): void;
+  dispose(): void;
+};
 
 function memory(rows: Rows, columns: string[], types: Types): Tables[string] {
   if (rows.length) {
@@ -52,7 +55,7 @@ function describe(sql: string, tables: Tables, schema: string) {
 }
 
 /** A document schema owns its derived tables. The projected input tables are shared read-only. */
-export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { signal }: Options = {}): SqlConnection {
+export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { signal, castDecimalToDouble = true }: Options = {}): SqlConnection {
   const raw: Tables = Object.create(null),
     scopes = new Map<string, Tables>();
   const quote = (id: string) => '"' + id.replaceAll('"', '""') + '"';
@@ -62,15 +65,18 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
   }
   const aggregates = new WeakMap<Tables[string], string>();
   let closed = false;
-  const arrow: SqlConnection["arrow"] = async (sql, { schema = "default" } = {}) => {
+  function scope(schema: string) {
     if (closed) throw Error("Connection disposed");
     signal?.throwIfAborted();
     if (!scopes.has(schema)) scopes.set(schema, { ...raw });
-    const tables = scopes.get(schema)!;
+    return scopes.get(schema)!;
+  }
+  const invalidate = (tables: Tables) => {
+    for (const k of Object.keys(tables)) if (aggregates.has(tables[k])) delete tables[k];
+  };
+  const arrow: SqlConnection["arrow"] = async (sql, { schema = "default" } = {}) => {
+    const tables = scope(schema);
     const run = (query: string) => runSQL(query, tables, schema, signal);
-    const invalidate = () => {
-      for (const k of Object.keys(tables)) if (aggregates.has(tables[k])) delete tables[k];
-    };
     if (/^DESC /i.test(sql)) return describe(sql, tables, schema);
     const pre = sql.match(
       /^CREATE SCHEMA IF NOT EXISTS "(q_\w+)";\s*CREATE TABLE IF NOT EXISTS "\1"\."(preagg_\w+)" AS (SELECT [\s\S]*)$/,
@@ -100,7 +106,7 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
         if (!m) throw Error("Unsupported compute column " + x);
         return [m[1], m[2].toUpperCase()];
       });
-      invalidate();
+      invalidate(tables);
       tables[key] = memory(
         [],
         cols.map((c) => c[0]),
@@ -116,7 +122,7 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
       const cols = Array.isArray(before) ? Object.keys(before[0]) : before.columns;
       const rows = (await run("SELECT * FROM (VALUES " + insert[2] + ") AS v(" + cols.map(quote).join(",") + ")")).rows;
       tables[key] = memory([...(Array.isArray(before) ? before : []), ...rows], cols, schemaOf(before));
-      invalidate();
+      invalidate(tables);
       return new Uint8Array();
     }
     const create = sql.match(
@@ -126,7 +132,7 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
       if (pre && pre[1] !== schema) throw Error("Unexpected schema");
       const name = pre ? pre[2] : create![1];
       if (Object.hasOwn(raw, name) || name in Object.prototype) throw Error("Reserved name");
-      if (!pre) invalidate();
+      if (!pre) invalidate(tables);
       if (pre && Object.hasOwn(tables, name) && !aggregates.has(tables[name])) throw Error("Reserved aggregate name");
       const reused = Boolean(pre && aggregates.get(tables[name]) === pre[3]);
       if (!reused) {
@@ -138,10 +144,18 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
     }
     if (!/^\s*(SELECT|WITH)\s/i.test(sql)) throw Error("Unsupported SQL: " + sql.slice(0, 55));
     const result = await run(sql);
-    return encode(result.rows, result.columns, result.types);
+    return encode(result.rows, result.columns, result.types, { castDecimalToDouble });
   };
   return {
     arrow,
+    load(name, { rows, columns, types }, schema) {
+      if (!/^\w+$/.test(name) || name in Object.prototype || Object.hasOwn(raw, name)) throw Error("Invalid table name");
+      if (!schema) throw Error("Missing schema");
+      const tables = scope(schema);
+      const value = memory(rows, columns, types);
+      invalidate(tables);
+      tables[name] = value;
+    },
     async sources() {
       return structuredClone(sources);
     },

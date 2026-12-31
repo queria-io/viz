@@ -1,7 +1,7 @@
 import { connect, type Fetch } from "@queria-io/fdl";
 import type { Dataset, Connection } from "./client.js";
 import { icebergType } from "./fdl/schema.js";
-import { sqlConnection } from "./fdl/connection.js";
+import { sqlConnection } from "./sql/connection.js";
 
 export type Input = {
   alias: string;
