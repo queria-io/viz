@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { clauseInterval, clausePoint, clausePoints, Selection, type Connector } from "@uwdata/mosaic-core";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { type Doc, renderDoc } from "./doc.js";
 import { clauseThrough, declaredThrough, edgesOf, followThrough, type Relation, throughTo, withThrough } from "./relations.js";
 
@@ -124,4 +124,24 @@ it("filters the views of other data in a document, and draws the chosen name onc
   chips[0].click();
   await new Promise((done) => setTimeout(done, 50));
   expect((view.params.get("link_cities_to_ages") as Selection).clauses).toHaveLength(0);
+});
+
+it("skips unrelated updates and clears a previously linked source once", async () => {
+  const inner = Selection.crossfilter();
+  const outer = Selection.crossfilter();
+  const update = vi.spyOn(outer, "update");
+  followThrough(new Map([["s", inner], ["target", outer]]), edges, [{ name: "target", source: "s", from: "prices", to: "ages", reads: [] }]);
+  const click = async (field: string) => {
+    inner.update(clausePoint(field, "08220", { source }));
+    await new Promise((done) => setTimeout(done));
+  };
+  await click("use");
+  expect(update).not.toHaveBeenCalled();
+  await click("city_code");
+  expect(outer.clauses).toHaveLength(1);
+  await click("use");
+  expect(outer.clauses).toHaveLength(0);
+  inner.reset();
+  await new Promise((done) => setTimeout(done));
+  expect(update).toHaveBeenCalledTimes(2);
 });

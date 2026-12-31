@@ -154,14 +154,25 @@ export const followThrough = (active: ReadonlyMap<string, Param<unknown> | Selec
       const next = clauseThrough(edges, c, from, to);
       return next ? { ...next, source: sourceOf(c) } : undefined;
     };
+    // A clause on an unrelated axis must not invalidate the target. Clear it
+    // only if this same source previously contributed a predicate.
+    const forwarded = new WeakSet<object>();
+    const clear = (c: SelectionClause) => {
+      if (forwarded.delete(c.source)) outer.update(none(c));
+    };
     let held: readonly SelectionClause[] = [];
     const follow = (): void => {
       const now = [...inner.clauses];
       const gone = held.filter((c) => !now.some((n) => n.source === c.source));
       const fresh = now.filter((c) => !held.includes(c));
       held = now;
-      gone.forEach((c) => outer.update(none(c)));
-      fresh.forEach((c) => outer.update(passed(c) ?? none(c)));
+      gone.forEach(clear);
+      fresh.forEach((c) => {
+        const next = passed(c);
+        if (!next) return clear(c);
+        forwarded.add(c.source);
+        outer.update(next);
+      });
     };
     inner.addEventListener("value", follow);
     // What is about to be selected, such as a bar under the pointer, is aggregated beforehand.
