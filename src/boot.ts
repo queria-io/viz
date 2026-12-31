@@ -92,9 +92,8 @@ export const boot = async (wasm?: string): Promise<AsyncDuckDB> => {
         }),
       ));
   try {
-    // Read Parquet by range instead of downloading whole files. Arrow returns DECIMAL as an unscaled
-    // integer, so let DuckDB convert it to DOUBLE.
-    await db.open({ path: ":memory:", filesystem: { forceFullHTTPReads: false }, query: { castDecimalToDouble: true } });
+    // Keep DECIMAL in IPC for recorded tables. Flechette applies its scale when reading rows.
+    await db.open({ path: ":memory:", filesystem: { forceFullHTTPReads: false }, query: { castDecimalToDouble: false } });
     const conn = await db.connect();
     await conn.query("INSTALL ducklake; LOAD ducklake").finally(() => conn.close());
   } catch (e) {

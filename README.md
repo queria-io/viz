@@ -125,7 +125,26 @@ Set `tip: false` to turn hover off. For custom text, use a SQL title or set a ti
 
 ### Recorded answers
 
-`record: true` keeps every query and its answer, with the version of each dataset (`await recorded()`), and `recorded` answers the same queries later without starting DuckDB, such as the first view of a page. Queries that were not recorded go to the connection. With a connection, the record is used only while every dataset is at the version it was recorded from; otherwise DuckDB draws the latest data. The tables of a document go to a schema named after its data, so the same document asks the same SQL on any page, and two documents on one page keep their tables apart. `q.arrow(sql)` returns a result as Arrow IPC bytes, and `queriaConnector`, `recordingConnector` and `replayConnector` are the Mosaic Connectors behind this.
+With `record: true`, call `await view.recorded()` after drawing. The result contains `versions`, SQL `answers` and, when eligible, `tables` keyed by the names of the document's `type: "table"` data. Answers and tables are Base64 Arrow IPC streams. DuckDB now leaves DECIMAL columns in IPC at their original precision and scale. Row consumers may still convert values to JavaScript numbers.
+
+Only share a record if recipients may read **all rows and columns**, including tables on hidden tabs. If any table exceeds 10,000 rows or depends on changing computed data, the whole record falls back to answers only. The row limit does not limit bytes. Save the record alongside the document and verify the document and dataset versions before passing a record with tables to the viewer.
+
+```ts
+import { renderDoc } from "@queria-io/viz/viewer";
+
+const view = await renderDoc(element, doc, {
+  recorded,
+  tableConnection: async () => {
+    const { connect } = await import("@queria-io/viz");
+    return connect({ datasets: [] });
+  },
+});
+await view.settled();
+```
+
+Recorded hits need no engine. The first missing query opens the supplied connection once, loads the saved tables in a private schema and runs the new query there. The original table queries are skipped. A connection with `arrow` and `loadTable` can also be supplied directly via `connection` if it provides `sources`. Without a table loader, a miss raises `NoAnswerError`. Call `view.finalize()` when the document is removed.
+
+For older answers-only records, keep supplying the original `connection`. It checks versions and handles queries missing from the record as before.
 
 `specSvg(spec, { recorded, sources })` draws a spec with a plot as an SVG image on a solid background, with the sources and the Queria logo under it; `specPng` makes it a PNG in browsers. A spec of a map is drawn as the map with its points, legend and attribution, in browsers only (`mapSvg` in `@queria-io/viz/mosaic-map` does this for a map on the page). Exports include all plot panels and their legends. Browsers preserve the displayed layout and wrapped legend labels. In Node, set up a DOM such as jsdom's first. Without layout measurements, panels follow the spec's rows and columns and legend entries stack vertically.
 
