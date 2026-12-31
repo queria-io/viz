@@ -218,10 +218,12 @@ class MapView {
   }
 
   private async start(): Promise<MapLibreMap> {
-    const maplibregl = await loadMaplibre();
-    linkCss(maplibregl.getVersion());
     const { latitude = 37, longitude = 137, zoom = this.fitted ? 10 : 4, basemap = defaultBasemap(this.options.entries), layers } = this.options;
-    const style = await loadStyle((names) => mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers: names }), layers, this.ctx.onError);
+    const [maplibregl, style] = await Promise.all([
+      loadMaplibre(),
+      loadStyle((names) => mapStyleUrl(this.ctx.tone, this.ctx.mapKey, { basemap, layers: names }), layers, this.ctx.onError),
+    ]);
+    linkCss(maplibregl.getVersion());
     if (this.ctx.finalized) return new Promise(() => undefined);
     const map = new maplibregl.Map({
       container: this.element,
@@ -231,11 +233,19 @@ class MapView {
       cooperativeGestures: this.ctx.cooperativeGestures ?? false,
     });
     this.ctx.maps?.push(map);
+    // Start the chunks while the style loads. draw() still reports any import failure.
+    if (this.options.entries.some((e) => "mark" in e && e.mark === "dot" && e.visible !== false)) {
+      void Promise.all([import("@deck.gl/mapbox"), import("@deck.gl/layers")]).catch(() => undefined);
+    }
     new ResizeObserver(() => map.resize()).observe(this.element);
     await new Promise<void>((done) => map.once("style.load", () => done()));
     map.resize();
     this.current = map;
     return map;
+  }
+
+  fitPoints(table: ArrowTable, latitude: string, longitude: string): void {
+    if (!this.fitted) this.fit(boundsOf(table, latitude, longitude));
   }
 
   /** The bounds in view, west, south, east, north */
@@ -454,8 +464,10 @@ class LayerClient extends MosaicClient {
   private async draw(table: ArrowTable): Promise<void> {
     const map = await this.view.ready;
     const m = this.mark;
-    this.added?.remove();
+    if (this.view.ctx.finalized) return;
     const whole = wholeState(this, this.view.layers);
+    // A replacement dot layer with the same id lets deck.gl retain its GPU state.
+    if (m.mark !== "dot" || whole) this.added?.remove();
     if (whole) {
       this.added = null;
       this.behind = table;
@@ -474,7 +486,7 @@ class LayerClient extends MosaicClient {
       // Set once deck.gl draws the table: until then, a picked index is of the points drawn before.
       this.points = table;
       this.view.drawLegend();
-      if (!this.inView) this.view.fit(boundsOf(table, m.latitude as string, m.longitude as string));
+      if (!this.inView) this.view.fitPoints(table, m.latitude as string, m.longitude as string);
       return;
     }
     let rows = table.toArray();
@@ -876,6 +888,10 @@ const extent = async (view: MapView, e: Extract<MapInteractor, { select: "extent
 /** queriaMap(options): the element of a map whose marks are Mosaic clients of the coordinator. */
 export const queriaMap = (coordinator: Coordinator, ctx: MapContext, options: MapOptions): HTMLElement => {
   const view = new MapView(options, ctx);
+  // Keep the connection order for mixed layers and selections initialized by the camera.
+  const independent = options.entries.every((e) =>
+    "mark" in e ? e.visible === false || (e.mark === "dot" && !Array.isArray(e.data) && e.minZoom === undefined) : e.select !== "extent",
+  );
   let last: LayerClient | null = null;
   options.entries.forEach((e) => {
     if ("mark" in e) {
@@ -896,8 +912,12 @@ export const queriaMap = (coordinator: Coordinator, ctx: MapContext, options: Ma
         void track(ctx, view.ready.then(() => client.queryResult(rowsTable(e.data as Record<string, unknown>[]))));
         return;
       }
-      // Large point layers query the bounds in view, so the clients start once the map is there.
-      void track(ctx, view.ready.then(() => coordinator.connect(client)));
+      // Defer until toggle keys and all sibling clients are registered. Only draw needs the style.
+      const start = independent ? Promise.resolve() : view.ready;
+      const connected = start.then(() => {
+        if (!ctx.finalized) return coordinator.connect(client);
+      });
+      void track(ctx, Promise.all([view.ready, connected]));
       return;
     }
     if (e.select === "click") {
