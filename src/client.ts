@@ -2,8 +2,7 @@ import type { AsyncDuckDB, AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 import { boot, setAuth, withSpatial } from "./boot.js";
 import { datasetsIn, lit } from "./sql.js";
 import { fetchFrom, loadFailureHint } from "./fetch.js";
-import { httpStore, open } from "@queria-io/fdl";
-import { attachSql } from "@queria-io/fdl/duckdb";
+import { resolve } from "@queria-io/fdl";
 
 /** A license of a dataset, as returned by the Queria API. */
 export type License = { id?: string; title?: string; url?: string };
@@ -91,7 +90,7 @@ const bearer = (token: string | null): RequestInit | undefined =>
   token === null ? undefined : { headers: { Authorization: `Bearer ${token}` } };
 
 /** The URL of an FDL v2 dataset's Iceberg catalog: <root>rest, or <root>rest/<commit> for one version */
-const CATALOG = /^(.+\/)rest(?:\/([^/?]+))?$/;
+const CATALOG = /^([^?#]+\/)rest(?:\/([^/?#]+))?\/?$/;
 
 /** The dataset's root and the version its catalog URL names, if any */
 export const catalogOf = (catalogUrl: string): { root: string; version?: string } => {
@@ -106,8 +105,9 @@ export const catalogOf = (catalogUrl: string): { root: string; version?: string 
  */
 export const prepare = async (alias: string, d: Dataset, token: string | null): Promise<string> => {
   const { root, version } = catalogOf(d.versioned_catalog_url ?? d.catalog_url);
-  const store = httpStore(root, token === null ? {} : { headers: { Authorization: `Bearer ${token}` } });
-  return attachSql(alias, root, await open(store, version));
+  if (!ALIAS.test(alias)) throw new Error("Invalid dataset alias");
+  const { catalogUrl } = await resolve(root, { version, token: token ?? undefined });
+  return `ATTACH ${lit(alias)} AS "${alias}" (TYPE iceberg, ENDPOINT ${lit(catalogUrl)}, AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')`;
 };
 
 const attach = async (db: AsyncDuckDB, sql: string): Promise<void> => {

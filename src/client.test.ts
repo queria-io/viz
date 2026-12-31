@@ -40,17 +40,13 @@ describe("prepare", () => {
   const commit = "01a21528-e027-797d-8275-97ae1edd1729";
   const root = "https://data.queria.io/datasets/queria/a/";
   const row = { qualified_name: "queria/a", catalog_url: `${root}rest`, versioned_catalog_url: `${root}rest/${commit}` };
+  const newer = "01a21528-e027-797d-8275-97ae1edd1730";
   const serve = (listed: object) => {
-    const files: Record<string, object> = {
-      "datapackage.json": { resources: [{ path: `commits/${commit}.json`, "fdl:version": "1.0.0", "fdl:commit": commit, ...listed }] },
-      [`commits/${commit}.json`]: {
-        $schema: "https://fdl.queria.io/profiles/2/datapackage.json",
-        "fdl:commit": commit,
-        created: "2026-12-25T00:00:00Z",
-        resources: [],
-      },
-    };
-    const fetch = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => Response.json(files[String(url).slice(root.length)]));
+    const resources = [
+      { "fdl:version": "1.0.1", "fdl:commit": newer },
+      { "fdl:version": "1.0.0", "fdl:commit": commit, ...listed },
+    ];
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ resources }));
     vi.stubGlobal("fetch", fetch);
     return fetch;
   };
@@ -59,7 +55,19 @@ describe("prepare", () => {
     expect(await prepare("b", row, "qd_t")).toBe(
       `ATTACH 'b' AS "b" (TYPE iceberg, ENDPOINT '${root}rest/${commit}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')`,
     );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toBe(root + "datapackage.json");
     expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe("Bearer qd_t");
+  });
+  it("pins the latest live release when the API gives an unversioned catalog", async () => {
+    serve({});
+    const url = "https://data.queria.io/owner's/a/rest/";
+    const sql = await prepare("a", { qualified_name: "queria/a", catalog_url: url }, null);
+    expect(sql).toContain(`ENDPOINT 'https://data.queria.io/owner''s/a/rest/${newer}'`);
+  });
+  it("tells why an expired version cannot be read", async () => {
+    serve({ "fdl:expired": "2026-12-25" });
+    await expect(prepare("a", row, null)).rejects.toThrow("expired");
   });
   it("tells why a withdrawn version cannot be read", async () => {
     serve({ "fdl:withdrawn": "wrong unit" });

@@ -55,7 +55,7 @@ export type Recorded = { versions: Record<string, string>; answers: Answers };
 export const versionsOf = (datasets: readonly { qualified_name: string; catalog_url: string; versioned_catalog_url?: string }[]): Record<string, string> =>
   Object.fromEntries(
     datasets.flatMap((d) => {
-      const v = /\/rest\/([^/?]+)$/.exec(d.versioned_catalog_url ?? d.catalog_url)?.[1];
+      const v = /^[^?#]+\/rest\/([^/?#]+)\/?$/.exec(d.versioned_catalog_url ?? d.catalog_url)?.[1];
       return v === undefined ? [] : [[d.qualified_name, v]];
     }),
   );
