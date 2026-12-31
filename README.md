@@ -202,6 +202,8 @@ Use `await tablePage(columns, rows)` for later batches with the same column defi
 
 For a scrollable table with single-line rows, set `"virtualRows": true` on the table input. This keeps the visible rows and a small margin in the DOM. Loaded batches stay available for scrolling back and selection. The header sorts the whole result as usual. Only mounted rows are available to browser find and copy. Leave the option off for printing or variable-height content. Tables with custom format functions always render all loaded rows.
 
+With dynamic imports preserved, a flow document containing a single virtual table over one SQL view can skip loading Plot and the Mosaic spec compiler. Set an explicit height and a list of column names. Parameters, links between views and custom table options use the full renderer.
+
 Numbers are shown with every decimal digit, and very small or large ones keep their exponent (`1e-7`). Integers are grouped from 10,000, except in columns named as codes, IDs or dates (`lg_code`, `year`, `yyyymm`, `市区町村コード`). Dates are written in ISO 8601, and http and https addresses are links that open in a new tab. Every value stays on one line; text longer than `--queria-table-cell-width` (24em by default) ends with an ellipsis and shows in full on hover. Every other row is shaded. The colors follow the page's text color; `--queria-table-border`, `--queria-table-muted`, `--queria-table-header-background`, `--queria-table-stripe` and `--queria-table-link` change them, `--queria-table-font` changes the font, and `--queria-table-null` (a CSS string such as `"NULL"`, empty by default) is the text shown for NULL.
 
 ## Numbers

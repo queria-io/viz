@@ -10,16 +10,15 @@ import {
   type Selection,
   isSelection,
 } from "@uwdata/mosaic-core";
-import { astToDOM, parseSpec } from "@uwdata/mosaic-spec";
-import { createAPIContext } from "@uwdata/vgplot";
+import { createTable } from "@uwdata/mosaic-sql";
+import type { TableView } from "./table-view.js";
 import type { Tone } from "../render/look.js";
 import { type Theme, themeOf } from "../render/themes.js";
 import type { queriaMap, MapContext, MapOptions, SearchFn } from "../mosaic-map/map.js";
 import { queriaTable, type TableOptions } from "./table.js";
 import { queriaKpi, queriaValue, type KpiOptions } from "./kpi.js";
 import type { ValueOptions } from "./value.js";
-import { steadyLines } from "./lines.js";
-import { linkPlot, type FocusPlot } from "./focus.js";
+import type { FocusPlot } from "./focus.js";
 import { dropReplaced } from "./include.js";
 import type { PlotLink } from "./link.js";
 import { type Edge, followThrough, type Through } from "./relations.js";
@@ -31,7 +30,7 @@ import { keptSlider } from "./slider.js";
 import { argParams, argValues, declaredValue, isCompute, paramValue, tableStatements, type ComputeData, type ComputeFn, type ComputeTable } from "./compute.js";
 import { fromNames, readersOf, usedData, withLook } from "./theme.js";
 import { setValues, splitValues } from "./selection-value.js";
-import { fitPlots, showError } from "./fit.js";
+import { showError } from "./show-error.js";
 import { placePlotLegends } from "./legend.js";
 import { groupedColors, groupsSql, mirroredAmounts } from "./groups.js";
 import { orderAxes, orderedAxes, orderSql, ordersRows, type OrderPart } from "./order.js";
@@ -53,6 +52,7 @@ declare const __QUERIA_OMIT_SLIDER__: boolean;
 const INPUTS = new Set(["menu", "search", "slider", "range", "table", "queriaMap", "kpi", "value"]);
 
 export type DrawOptions = {
+  renderer: TableView | typeof import("./plot-api.js");
   renderMap?: typeof queriaMap;
   connector: Connector;
   /** The schema of the tables Mosaic creates, so that documents on one page keep their tables apart. */
@@ -121,7 +121,8 @@ export type DocApp = {
 export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<Record<string, unknown>>, options: DrawOptions): DocApp => {
   // The views are drawn at once, and their queries wait until the data are made: the data can take long (attaching
   // the datasets, an isochrone by car), and the maps and the inputs need none of it to show.
-  steadyLines();
+  const { renderer } = options;
+  if ("steadyLines" in renderer) renderer.steadyLines();
   const setup = new Coordinator(options.connector, { logger: null });
   let ready: Promise<void> = Promise.resolve();
   function query(req: ArrowQueryRequest, o?: ConnectorQueryOptions): Promise<ArrowIPCBytes>;
@@ -135,7 +136,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   const active = new Map<string, Param<unknown> | Selection>();
   const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
   const { renderMap } = options;
-  const api = createAPIContext({
+  const api = "createAPIContext" in renderer && renderer.createAPIContext({
     coordinator,
     extensions: {
       ...(renderMap && { queriaMap: (o: MapOptions) => renderMap(coordinator, ctx, o) }),
@@ -220,6 +221,11 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
       .catch(() => undefined)
       .then(async () => {
         for (const [name, d] of computed) await compute(name, d, setup);
+        if ("query" in renderer) {
+          if (fresh.length) await setup.exec([createTable(renderer.options.from, renderer.query, { replace: true, view: true })]);
+          return;
+        }
+        const { astToDOM, parseSpec, createAPIContext } = renderer;
         // `as never`: the doc is checked by its JSON Schema, not by Mosaic's types. Those know neither Queria's own
         // components (map, table, kpi, value) nor a Selection in the params map, though Mosaic takes both
         await astToDOM(parseSpec({ data: tables, vconcat: [] } as never), { api: createAPIContext({ coordinator: setup }) } as never);
@@ -249,6 +255,15 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     // Params already made are kept: Mosaic makes only the ones it has not.
     const place = async (group: readonly Target[]): Promise<void> => {
       if (group.length === 0) return;
+      if ("query" in renderer) {
+        if (typeof __QUERIA_OMIT_TABLE__ === "undefined") {
+          const { el } = group[0];
+          el.replaceChildren(queriaTable(coordinator, renderer.options, options.locale));
+          drawnInto.push(el);
+        }
+        return;
+      }
+      const { parseSpec, astToDOM, fitPlots, linkPlot } = renderer;
       const ast = parseSpec({ params: declared, vconcat: group.map((t) => options.behind?.(t.spec) ?? t.spec) } as never, { inputs: INPUTS } as never);
       const { element } = await astToDOM(ast, { api, params: active } as never);
       pairWholes(active);

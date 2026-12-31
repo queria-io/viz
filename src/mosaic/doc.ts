@@ -10,6 +10,8 @@ import type { SearchFn } from "../mosaic-map/map.js";
 import { linkDoc } from "./link.js";
 import { declaredThrough, edgesOf, type Relation, throughParams, withThrough } from "./relations.js";
 import { wholesOf } from "./whole.js";
+import { showError } from "./show-error.js";
+import { tableView } from "./table-view.js";
 import type { DocApp } from "./render.js";
 import { followedIn, selectedLine } from "./selected.js";
 import { fromNames, hashOf, usedData } from "./theme.js";
@@ -360,7 +362,6 @@ const mapRenderer = async ({ loadMap, onError }: RenderDocOptions) => {
     return (await loadMap()).queriaMap;
   } catch (error) {
     onError?.(error);
-    const { showError } = await import("./fit.js");
     return () => {
       const el = div();
       showError(el, error);
@@ -472,10 +473,16 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   const recorder = options.record ? recordingConnector(base) : undefined;
   const connector = recorder ?? base;
   // Only wait after layout has claimed its own root. A later render may replace it.
-  const [{ startDoc }, renderMap] = await Promise.all([import("./render.js"), needsMap ? mapRenderer(options) : undefined]);
+  const table = !links.size && !edges.length && !through.length ? tableView(doc, read) : undefined;
+  const [{ startDoc }, renderMap, renderer] = await Promise.all([
+    import("./render.js"),
+    needsMap ? mapRenderer(options) : undefined,
+    table ?? import("./plot-api.js"),
+  ]);
   const wholes = wholesOf(doc.blocks, links, doc.params, through);
   const drawn = startDoc(data, wholes.params, {
     renderMap,
+    renderer,
     behind: wholes.behind,
     edges,
     through,
