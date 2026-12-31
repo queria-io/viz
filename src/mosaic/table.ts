@@ -230,21 +230,27 @@ class QueriaTableInput extends Table {
   private rowHeight = 0;
   private renderedTotal = -1;
 
-  private makeRow(index: number) {
+  private makeRow(index: number, row = document.createElement("tr")) {
     const batch = this.offsets.findLastIndex(start => start <= index);
     const columns = this.data[batch].columns;
-    const row = Object.assign(document.createElement("tr"), { __row__: index });
+    Object.assign(row, { __row__: index });
     row.setAttribute("aria-rowindex", String(index + 2));
     for (let j = 0; j < this.schema.length; j++) {
       const value = columns[this.schema[j].column][index - this.offsets[batch]];
-      const cell = row.insertCell();
-      if (value == null) continue;
-      const formatted: string | HTMLElement = this.formats[j](value);
+      const cell = row.cells[j] ?? row.insertCell();
+      // Reuse cells and their text nodes when scrolling across a full window.
+      // A link or NULL must never inherit text, a URL or a title from another row.
+      const formatted: string | HTMLElement | null = value == null ? null
+        : typeof value === "string" && !isLink(value) ? value : this.formats[j](value);
       if (typeof formatted === "string") {
-        cell.textContent = formatted;
+        if (cell.firstChild?.nodeType === Node.TEXT_NODE) cell.firstChild.nodeValue = formatted;
+        else cell.textContent = formatted;
         cell.title = formatted;
+      } else {
+        cell.removeAttribute("title");
+        if (formatted) cell.replaceChildren(formatted);
+        else cell.replaceChildren();
       }
-      else cell.append(formatted);
     }
     return row;
   }
@@ -268,10 +274,15 @@ class QueriaTableInput extends Table {
     this.rowHeight = height;
     const top = document.createDocumentFragment();
     const bottom = document.createDocumentFragment();
-    for (let i = start; i < Math.min(end, this.start); i++) top.append(this.makeRow(i));
-    for (let i = Math.max(start, oldEnd); i < end; i++) bottom.append(this.makeRow(i));
-    for (let i = this.start; i < Math.min(start, oldEnd); i++) body.firstChild?.remove();
-    for (let i = oldEnd; i > Math.max(end, this.start); i--) body.lastChild?.remove();
+    const spare: HTMLTableRowElement[] = [];
+    const detach = (row: HTMLTableRowElement) => {
+      row.remove();
+      spare.push(row);
+    };
+    for (let i = this.start; i < Math.min(start, oldEnd); i++) detach(body.rows[0]);
+    for (let i = oldEnd; i > Math.max(end, this.start); i--) detach(body.rows[body.rows.length - 1]);
+    for (let i = start; i < Math.min(end, this.start); i++) top.append(this.makeRow(i, spare.pop()));
+    for (let i = Math.max(start, oldEnd); i < end; i++) bottom.append(this.makeRow(i, spare.pop()));
     body.prepend(top);
     body.append(bottom);
     // Anchor horizontal positions to the first screen. Otherwise each new
@@ -471,6 +482,21 @@ export const tableAnswers = (
   { rowBatch = 100 }: { rowBatch?: number } = {},
 ): Answers => {
   const first = rows.slice(0, rowBatch);
+  const { types, bytes } = encodeRows(columns, first);
+  const describe = (c: { name: string; type: string }) => [
+    // The query Mosaic sends for the type of one column (queryFieldInfo)
+    String(Query.describe(Query.from({ source: from }).select({ column: c.name }, {}).groupby([]))),
+    ipc({ column_name: [c.name], column_type: [sqlTypeOf(types[c.name])], null: ["YES"] }, { column_name: utf8(), column_type: utf8(), null: utf8() }),
+  ];
+  const select = Query.from(from).select(columns.map((c) => c.name)).where([]).orderby([]).limit(rowBatch).offset(0);
+  const data = base64(bytes);
+  return Object.fromEntries([...columns.map(describe), [String(select), data]]);
+};
+
+
+// Subsequent pages already have a schema. Avoid a describe query and an
+// encoded response per field, plus the round trip through a base64 string.
+function encodeRows(columns: readonly { name: string; type: string }[], first: readonly Record<string, unknown>[]) {
   // A date column with a value that reads as no date (DuckDB's infinity) is sent as text, not as 1970-01-01
   const typeOf = (c: { name: string; type: string }): DataType => {
     const type = arrowType(c.type);
@@ -479,16 +505,11 @@ export const tableAnswers = (
     return valid ? type : utf8();
   };
   const types = Object.fromEntries(columns.map((c) => [c.name, typeOf(c)]));
-  const describe = (c: { name: string; type: string }) => [
-    // The query Mosaic sends for the type of one column (queryFieldInfo)
-    String(Query.describe(Query.from({ source: from }).select({ column: c.name }, {}).groupby([]))),
-    ipc({ column_name: [c.name], column_type: [sqlTypeOf(types[c.name])], null: ["YES"] }, { column_name: utf8(), column_type: utf8(), null: utf8() }),
-  ];
-  const select = Query.from(from).select(columns.map((c) => c.name)).where([]).orderby([]).limit(rowBatch).offset(0);
-  const data = ipc(
+  const table = tableFromArrays(
     Object.fromEntries(columns.map((c) => [c.name, first.map((r) => arrowValue(types[c.name], r[c.name]))])),
-    types,
+    { types },
   );
-  return Object.fromEntries([...columns.map(describe), [String(select), data]]);
-};
+  return { types, bytes: tableToIPC(table, { format: "stream" }) ?? new Uint8Array() };
+}
 
+export const tablePage = (...args: Parameters<typeof encodeRows>): Uint8Array => encodeRows(...args).bytes;

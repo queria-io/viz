@@ -287,7 +287,7 @@ describe("windowed tables", () => {
     const { replayConnector } = await import("./connector.js");
     const { tableAnswers } = await import("./table.js");
     const columns = [{ name: "id", type: "BIGINT" }, { name: "note", type: "VARCHAR" }];
-    const rows = Array.from({ length: 210 }, (_, id) => ({ id, note: "Row " + id }));
+    const rows = Array.from({ length: 210 }, (_, id) => ({ id, note: id === 0 ? "https://example.org/" : id === 1 ? null : "Row " + id }));
     const page = (start: number, size: number) => tableAnswers("t", columns, rows.slice(start, start + size), { rowBatch: size });
     const answers = page(0, 10);
     const [first, bytes] = Object.entries(answers).find(([sql]) => sql.startsWith("SELECT"))!;
@@ -322,9 +322,14 @@ describe("windowed tables", () => {
       scroll(30);
       await wait(110);
       expect(body.rows.length).toBeLessThan(25);
+      const recycled = body.rows[0].cells[1];
+      expect(recycled.querySelector("a")).toBeTruthy();
       const kept = body.rows[9];
       scroll(300);
       expect(body.contains(kept)).toBe(true);
+      expect(body.contains(recycled)).toBe(true);
+      expect(recycled.querySelector("a")).toBeNull();
+      expect(recycled.title).toBe(recycled.textContent);
       scroll(3030);
       await wait(210);
       scroll(4050);
@@ -337,6 +342,9 @@ describe("windowed tables", () => {
       }
       scroll(0);
       expect(body.rows[0].cells[0].textContent).toBe("0");
+      expect(body.rows[0].cells[1].querySelector("a")?.href).toBe("https://example.org/");
+      expect(body.rows[1].cells[1].title).toBe("");
+      expect(body.rows[1].cells[1].childNodes.length).toBe(0);
       expect(body.rows[11].cells[1].textContent).toBe("Row 11");
       expect(body.style.getPropertyValue("--before")).toBe("0px");
       scroll(1350);
@@ -362,4 +370,14 @@ describe("windowed tables", () => {
       }
     }
   });
+});
+
+it("encodes subsequent pages like the initial Arrow response without descriptions", async () => {
+  const { tableAnswers, tablePage } = await import("./table.js");
+  const fields = [{ name: "label", type: "VARCHAR" }, { name: "day", type: "DATE" }];
+  for (const rows of [[], [{ label: "東京", day: "2024-02-29" }], [{ label: null, day: "infinity" }]]) {
+    const answers = tableAnswers("t", fields, rows);
+    const data = Object.entries(answers).find(([sql]) => sql.startsWith("SELECT"))?.[1];
+    expect(btoa(String.fromCharCode(...tablePage(fields, rows)))).toBe(data);
+  }
 });
