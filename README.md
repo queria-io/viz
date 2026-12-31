@@ -57,6 +57,26 @@ Pass an array to `specBundle` to share a build across documents. The plugin keep
 
 If `featuresOf(doc).fallback` lists unsupported marks or dynamic views, the plugin keeps the general viewer for the whole build. A specialized viewer rejects a new document requiring missing features before replacing the current view. Rebuild when the set of views changes. Keep unrelated Mosaic views in a separate build, as they would use the same Plot exports.
 
+## Running viewer SQL locally
+
+Use the optional `@queria-io/viz/runtime` entry to run SQL over inline values or Arrow IPC tables. It does not fetch datasets. The runtime runs a subset of SQL with Squirreling, including filters, grouped aggregates and joins. Check the queries you use before switching connections.
+
+```ts
+import { viewerConnection } from "@queria-io/viz/runtime"
+import { renderDoc } from "@queria-io/viz/viewer"
+
+const connection = viewerConnection()
+const view = await renderDoc(element, doc, { connection })
+await view.settled()
+// When removing the document:
+view.finalize()
+connection.dispose()
+```
+
+Use one connection per embed. For direct queries, call `await connection.loadTable(name, ipc, { schema })` with Arrow IPC bytes and then `await connection.arrow(sql, { schema })`. Each schema is private to the connection. Replacing a table invalidates derived tables in that schema. Pass an AbortSignal as `signal` to dispose on abort. The optional `sources` list supplies credits only.
+
+Supported values include text, booleans, safe integers, floating-point values, day dates, timestamps and decimals with safe unscaled integers that round-trip through the SQL engine. Unsupported types and inexact values raise errors.
+
 ## Datasets
 
 Declare every dataset the SQL reads by its fully qualified name (`handle/name`). In SQL, refer to it by the last part of the name, as in `e_stat.<schema>.<table>`. To read two datasets with the same name, give them aliases: `{ a: "alice/e_stat", b: "bob/e_stat" }`.
