@@ -73,7 +73,7 @@ view.finalize()
 connection.dispose()
 ```
 
-Use one connection per embed. For direct queries, call `await connection.loadTable(name, ipc, { schema })` with Arrow IPC bytes and then `await connection.arrow(sql, { schema })`. Each schema is private to the connection. Replacing a table invalidates derived tables in that schema. Pass an AbortSignal as `signal` to dispose on abort. The optional `sources` list supplies credits only.
+Use one connection per embed. For direct queries, call `await connection.loadTable(name, ipc, { schema })` with Arrow IPC bytes or a standard Base64 string and then `await connection.arrow(sql, { schema })`. Each schema is private to the connection. Replacing a table invalidates derived tables in that schema. Pass an AbortSignal as `signal` to dispose on abort. The optional `sources` list supplies credits only.
 
 Supported values include text, booleans, safe integers, floating-point values, day dates, timestamps and decimals with safe unscaled integers that round-trip through the SQL engine. Unsupported types and inexact values raise errors.
 

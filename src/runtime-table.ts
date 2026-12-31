@@ -1,3 +1,4 @@
+import { unbase64 } from "./base64.js";
 import { columnTable } from "./runtime-columns.js";
 import { DateUnit, Precision, TimeUnit, Type, tableFromIPC, type DataType } from "@uwdata/flechette";
 import type { Types } from "./sql/types.js";
@@ -35,7 +36,8 @@ function sqlType(t: DataType): string {
 }
 
 /** Read integer and fixed-point data before any conversion to floating point. */
-export function recordedTable(ipc: Uint8Array) {
+export function recordedTable(input: Uint8Array | string) {
+  const ipc = typeof input === "string" ? unbase64(input) : input;
   const table = tableFromIPC(ipc, { useBigInt: true, useBigIntTimestamp: true, useDecimalInt: true });
   const names = new Set<string>();
   const types: Types = Object.create(null);
@@ -45,7 +47,7 @@ export function recordedTable(ipc: Uint8Array) {
     types[name] = sqlType(type);
     return name;
   });
-  const numeric = columnTable(table, columns, types);
+  const numeric = columnTable(table, columns, types, typeof input === "string" ? undefined : input.buffer);
   if (numeric) return numeric;
   const rows = table.toArray().map(row => {
     const out: Record<string, unknown> = {};

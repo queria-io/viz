@@ -11,7 +11,7 @@ export type ColumnTable = ScanTable & {
 };
 
 // Keep a private snapshot. A Flechette column may be a view of caller-owned IPC.
-export function columnTable(table: Table, columns: string[], types: Types): ColumnTable | undefined {
+export function columnTable(table: Table, columns: string[], types: Types, callerBuffer?: ArrayBufferLike): ColumnTable | undefined {
   if (!table.numRows || columns.some(k => !["INTEGER", "DOUBLE"].includes(types[k]))) return;
   const { numRows } = table;
   const vectors: Record<string, Vector> = Object.create(null);
@@ -20,7 +20,8 @@ export function columnTable(table: Table, columns: string[], types: Types): Colu
     if (!column || column.nullCount) return;
     const values = column.toArray();
     if (!(values instanceof Int32Array || values instanceof Float64Array)) return;
-    vectors[name] = values.slice();
+    // Decoded Base64 and coalesced batches are already private to the viewer.
+    vectors[name] = values.buffer === callerBuffer ? values.slice() : values;
   }
   const row = (i: number, names: string[]) => {
     const result: Record<string, number> = {};

@@ -1,3 +1,4 @@
+import { unbase64 } from "../base64.js";
 import type { Connector } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
 
@@ -24,7 +25,6 @@ export const base64 = (bytes: Uint8Array): string => {
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(text);
 };
-const unbase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 export const bytesOf = (res: unknown): Uint8Array => {
   if (res instanceof Uint8Array) return res;
