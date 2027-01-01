@@ -101,3 +101,30 @@ it("rejects recorded values that would lose precision without overwriting the pr
   expect(tableFromIPC(res, { useDecimalInt: true }).toArray()[0].total).toBe(10n);
   db.dispose();
 });
+
+it("queries Mosaic's materialized brush bins on both axes within the replay schema", async () => {
+  const db = viewerConnection();
+  const scope = { schema: "q_replay_1" };
+  const run = (sql: string) => db.arrow(sql, scope);
+  try {
+    await run('CREATE OR REPLACE TABLE "prices" AS SELECT * FROM (VALUES ' +
+      "(2016,13,5),(2017,13,10),(2017,13,20),(2023,13,40),(2024,13,80),(2017,27,160),(NULL,13,320)) t(yr,region,n)");
+    const create = `CREATE SCHEMA IF NOT EXISTS "q_replay_1";
+CREATE TABLE IF NOT EXISTS "q_replay_1"."preagg_bins" AS SELECT sum("n") AS "pre_n",
+(floor(((64.92857142857143)::DOUBLE * ("yr" - (2012.5)::DOUBLE))))::INTEGER AS "active0",
+(floor(((2)::DOUBLE * ("region" - (0.5)::DOUBLE))))::INTEGER AS "active1"
+FROM "prices" AS "source" GROUP BY "active0", "active1"`;
+    await run(create);
+    const bin = (year: number) => `(floor(((64.92857142857143)::DOUBLE * (${year} - (2012.5)::DOUBLE))))::INTEGER`;
+    const total = async (end: number) => {
+      const bytes = await run(`SELECT sum("pre_n") AS "total" FROM "q_replay_1"."preagg_bins"
+        WHERE "active0" BETWEEN ${bin(2016.64301430143)} AND ${bin(end)} AND "active1" BETWEEN 24 AND 26`);
+      return tableFromIPC(bytes).toArray()[0].total;
+    };
+    expect(await total(2023.3426842684266)).toBe(70);
+    await run(create);
+    expect(await total(2017.9829482948294)).toBe(30);
+  } finally {
+    db.dispose();
+  }
+});

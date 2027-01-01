@@ -13,6 +13,16 @@ it("matches DuckDB for integer casts, NULL concatenation and decimal predicates"
   const js = sqlConnection({ tables: {} });
   try {
     for (const sql of [
+      'SELECT (floor(((64.92857142857143)::DOUBLE * ("year" - (2012.5)::DOUBLE))))::INTEGER AS bucket ' +
+        'FROM (VALUES (2012),(2013),(2017),(2026),(NULL)) t("year") ORDER BY bucket NULLS LAST',
+      // Mosaic compares pixel bins inclusively. Values on either side of
+      // the endpoint can share a bin even though a raw comparison excludes one.
+      `SELECT 2017 <= 2016.999 AS exact_match,
+              (floor(((64.92857142857143)::DOUBLE * (2017 - (2012.5)::DOUBLE))))::INTEGER <=
+              (floor(((64.92857142857143)::DOUBLE * (2016.999 - (2012.5)::DOUBLE))))::INTEGER AS bin_match`,
+      `SELECT (floor(((2)::DOUBLE * ("x)" - (1.5)::DOUBLE))))::INTEGER AS a,
+              floor((2.75)::DOUBLE)::INTEGER AS b, '((x)::DOUBLE)' AS label
+       FROM (VALUES (1)) t("x)") /* )::INTEGER */`,
       "SELECT CAST(1.6 AS INTEGER) AS a, CAST(-1.6 AS INTEGER) AS b, CAST(2.5 AS INT) AS c, CAST(-2.5 AS INT) AS d",
       "SELECT CAST(2.5::DOUBLE AS INT) AS a, CAST(-2.5::DOUBLE AS INT) AS b, CAST(3.5::FLOAT AS INT) AS c",
       "SELECT CAST('2.5' AS BIGINT) AS a, CAST('-2.5' AS BIGINT) AS b, CAST(NULL AS INT) AS c",
