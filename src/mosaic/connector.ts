@@ -1,21 +1,11 @@
 export { base64 } from "../base64.js";
 import { base64, unbase64 } from "../base64.js";
 import type { Connector } from "@uwdata/mosaic-core";
-import type { ArrowConnection, TableConnection } from "../connection.js";
+import type { TableConnection } from "../connection.js";
 
 type Request = { type: string; sql: string };
 
-/**
- * A Mosaic Connector that runs SQL through the supplied Arrow connection.
- * `schema` keeps the tables Mosaic creates (sources and pre-aggregates) in a schema of their own.
- */
-export const arrowConnector = (q: ArrowConnection, { schema }: { schema?: string } = {}): Connector =>
-  ({
-    query: async ({ type, sql }: Request) => {
-      const bytes = await q.arrow(sql, { schema });
-      return type === "exec" ? undefined : bytes;
-    },
-  }) as Connector;
+export { arrowConnector } from "./connection.js";
 
 /** SQL Mosaic sent and its result, as Base64 of Arrow IPC bytes. Statements that return nothing are not kept. */
 export type Answers = Record<string, string>;

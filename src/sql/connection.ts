@@ -14,6 +14,7 @@ export type Materialized = {
 type Options = { selections?: ViewerSelections; signal?: AbortSignal; castDecimalToDouble?: boolean };
 export type SqlConnection = SourceConnection & {
   load(name: string, table: Materialized["tables"][string] | ColumnTable, schema: string): void;
+  releaseSchema(schema: string): Promise<void>;
   dispose(): void;
 };
 
@@ -168,6 +169,9 @@ export function sqlConnection({ tables: inputs, sources = [] }: Materialized, { 
     },
     async sources() {
       return structuredClone(sources);
+    },
+    async releaseSchema(schema) {
+      scopes.delete(schema);
     },
     dispose() {
       closed = true;
