@@ -1,3 +1,4 @@
+import { showError } from "./show-error.js";
 // Plot's margins are fixed numbers, so long tick labels (large numbers, names on a band axis) are cut at the edge of
 // the figure, and so are the texts of marks at the end of the scale (the number past the longest bar) and names turned
 // under the x axis. After a plot draws, widen the margin on the side its labels spill over and draw it once more.
@@ -107,15 +108,6 @@ type MosaicPlot = {
   interactors?: readonly unknown[];
   /** Resolved when the plot has drawn: Mosaic's queue waits for it before it gives the next client its rows */
   synch?: { resolve: () => void };
-};
-
-/** Show the error in the element in place of what it holds */
-export const showError = (el: Element, error: unknown): void => {
-  const message = document.createElement("p");
-  message.className = "queria-error";
-  message.style.cssText = "margin:0;white-space:pre-wrap";
-  message.textContent = error instanceof Error ? error.message : String(error);
-  el.replaceChildren(message);
 };
 
 /**

@@ -281,6 +281,107 @@ it("shows GEOMETRY values as WKT", async () => {
   expect(el.querySelector("tbody td")?.textContent).toBe("POINT (139.7 35.6)");
 });
 
+describe("windowed tables", () => {
+  it("keeps logical indices across uneven pages, jumps, reverse scroll and reset", async () => {
+    const { Coordinator } = await import("@uwdata/mosaic-core");
+    const { replayConnector } = await import("./connector.js");
+    const { tableAnswers } = await import("./table.js");
+    const columns = [{ name: "id", type: "BIGINT" }, { name: "note", type: "VARCHAR" }];
+    const rows = Array.from({ length: 210 }, (_, id) => ({ id, note: id === 0 ? "https://example.org/" : id === 1 ? null : "Row " + id }));
+    const page = (start: number, size: number) => tableAnswers("t", columns, rows.slice(start, start + size), { rowBatch: size });
+    const answers = page(0, 10);
+    const [first, bytes] = Object.entries(answers).find(([sql]) => sql.startsWith("SELECT"))!;
+    answers[first.replace(" LIMIT", ' ORDER BY "id" LIMIT')] = bytes;
+    for (const start of [10, 110, 210]) {
+      const [sql, bytes] = Object.entries(page(start, 100)).find(([key]) => key.startsWith("SELECT"))!;
+      answers[sql.replace(/OFFSET 0$/, "OFFSET " + start)] = bytes;
+    }
+    const coordinator = new Coordinator(replayConnector(answers), { logger: null });
+    const el = queriaTable(coordinator, { from: "t", columns: ["id", "note"], height: 300, rowBatch: 10, virtualRows: true });
+    const table = el.querySelector("table")!;
+    const body = table.tBodies[0];
+    Object.defineProperties(el, {
+      clientHeight: { get: () => Math.min(300, (body.rows.length + 1) * 30) },
+      scrollHeight: { get: () => Number(table.getAttribute("aria-rowcount")) * 30 },
+    });
+    const wait = async (count: number) => {
+      for (let i = 0; i < 60 && table.getAttribute("aria-rowcount") !== String(count + 1); i++)
+        await new Promise(r => setTimeout(r, 10));
+      expect(table.getAttribute("aria-rowcount")).toBe(String(count + 1));
+    };
+    const scroll = (y: number) => {
+      el.scrollTop = y;
+      el.dispatchEvent(new Event("scroll"));
+    };
+    await wait(10);
+    const original = HTMLTableRowElement.prototype.getBoundingClientRect;
+    HTMLTableRowElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 400, 30);
+    try {
+      scroll(0);
+      expect(body.rows.length).toBe(10);
+      scroll(30);
+      await wait(110);
+      expect(body.rows.length).toBeLessThan(25);
+      const recycled = body.rows[0].cells[1];
+      expect(recycled.querySelector("a")).toBeTruthy();
+      const kept = body.rows[9];
+      scroll(300);
+      expect(body.contains(kept)).toBe(true);
+      expect(body.contains(recycled)).toBe(true);
+      expect(recycled.querySelector("a")).toBeNull();
+      expect(recycled.title).toBe(recycled.textContent);
+      scroll(3030);
+      await wait(210);
+      scroll(4050);
+      expect(body.rows.length).toBeLessThan(25);
+      for (const row of body.rows) {
+        const index = Number(row.getAttribute("aria-rowindex")) - 2;
+        expect(row.cells[0].textContent).toBe(String(index));
+        expect(row.cells[1].textContent).toBe("Row " + index);
+        expect(Reflect.get(row, "__row__")).toBe(index);
+      }
+      scroll(0);
+      expect(body.rows[0].cells[0].textContent).toBe("0");
+      expect(body.rows[0].cells[1].querySelector("a")?.href).toBe("https://example.org/");
+      expect(body.rows[1].cells[1].title).toBe("");
+      expect(body.rows[1].cells[1].childNodes.length).toBe(0);
+      expect(body.rows[11].cells[1].textContent).toBe("Row 11");
+      expect(body.style.getPropertyValue("--before")).toBe("0px");
+      scroll(1350);
+      table.querySelector("th")!.click();
+      await wait(10);
+      expect(el.scrollTop).toBe(0);
+      expect(body.rows.length).toBe(10);
+      expect(body.style.getPropertyValue("--after")).toBe("0px");
+    } finally {
+      HTMLTableRowElement.prototype.getBoundingClientRect = original;
+    }
+  });
+  it("does not mix locales, fractions, grouping or integer precision", () => {
+    for (const locale of ["en-US", "hi-IN", "de-DE", "ar"]) {
+      for (const value of [1234567.89, -0, 1234567, 12345678901234567890n, 1234567.012345]) {
+        for (const grouping of [true, false]) {
+          const digits = String(value).split(".")[1]?.length ?? 0;
+          expect(cellText(value, grouping, locale)).toBe(new Intl.NumberFormat(locale, {
+            useGrouping: grouping && value !== 0,
+            minimumFractionDigits: digits, maximumFractionDigits: digits,
+          }).format(value));
+        }
+      }
+    }
+  });
+});
+
+it("encodes subsequent pages like the initial Arrow response without descriptions", async () => {
+  const { tableAnswers, tablePage } = await import("./table.js");
+  const fields = [{ name: "label", type: "VARCHAR" }, { name: "day", type: "DATE" }];
+  for (const rows of [[], [{ label: "東京", day: "2024-02-29" }], [{ label: null, day: "infinity" }]]) {
+    const answers = tableAnswers("t", fields, rows);
+    const data = Object.entries(answers).find(([sql]) => sql.startsWith("SELECT"))?.[1];
+    expect(btoa(String.fromCharCode(...tablePage(fields, rows)))).toBe(data);
+  }
+});
+
 it("draws a table with a column of a type Mosaic does not know, and writes times, intervals and lists", async () => {
   const types: Record<string, string> = { i: "INTERVAL", t: "TIME", l: "INTEGER[]", d: "DOUBLE[]" };
   const clients: MosaicClient[] = [];

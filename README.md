@@ -280,6 +280,14 @@ Under each table and number that ran SQL, a folded "SQL" section shows the query
 
 A table is Mosaic's table input in a document: `{"input": "table", "from": "lp"}`, with Mosaic's options (`columns`, `filterBy`, `height`, `width`, `align`, `as`, and in JavaScript `format`, whose functions replace Queria's text for their columns). Rows are fetched as they scroll into view, and a click on a column header sorts by that column (again for descending). There is no `limit`: to show only the first rows, write `LIMIT` in the query of the data the table reads.
 
+When a table is about to open, call `preloadTable()` from `@queria-io/viz` alongside the request for the first rows. It loads the Arrow encoder and the document renderer in parallel. It does not read data or load the Plot compiler. This step is optional.
+
+Use `await tablePage(columns, rows)` for later batches with the same column definitions as `tableAnswers`. It returns Arrow IPC bytes without encoding column descriptions or wrapping the data in base64.
+
+For a scrollable table with single-line rows, set `"virtualRows": true` on the table input. This keeps the visible rows and a small margin in the DOM. Loaded batches stay available for scrolling back and selection. The header sorts the whole result as usual. Only mounted rows are available to browser find and copy. Leave the option off for printing or variable-height content. Tables with custom format functions always render all loaded rows.
+
+With dynamic imports preserved, a flow document containing a single virtual table over one SQL view can skip loading Plot and the Mosaic spec compiler. Set an explicit height and a list of column names. Parameters, links between views and custom table options use the full renderer.
+
 Numbers are shown with every decimal digit, and very small or large ones keep their exponent (`1e-7`). Integers are grouped from 10,000, except in columns named as codes, IDs or dates (`lg_code`, `year`, `yyyymm`, `市区町村コード`). Dates are written in ISO 8601, and http and https addresses are links that open in a new tab. Every value stays on one line; text longer than `--queria-table-cell-width` (24em by default) ends with an ellipsis and shows in full on hover. Every other row is shaded. The colors follow the page's text color; `--queria-table-border`, `--queria-table-muted`, `--queria-table-header-background`, `--queria-table-stripe` and `--queria-table-link` change them, `--queria-table-font` changes the font, and `--queria-table-null` (a CSS string such as `"NULL"`, empty by default) is the text shown for NULL.
 
 ## Numbers

@@ -2,6 +2,7 @@
 import { Table, tableFromArrays, tableToIPC } from "@uwdata/flechette";
 import type { Connector } from "@uwdata/mosaic-core";
 import { afterEach, expect, it, vi } from "vitest";
+import * as renderer from "./plot-api.js";
 import { startDoc } from "./render.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -18,7 +19,7 @@ const sent = async (count: number, width: number, ratio: number, { consolidate, 
     return ipc(tableFromArrays({ year: [2000], a: [1], b: [2], col0: [2000], col1: [1], col2: [2] }));
   };
   const connector = { query: async ({ type, sql }: { type: string; sql: string }) => (type === "exec" ? undefined : (seen.push(sql), answer(sql))) } as unknown as Connector;
-  const app = startDoc({ t: { type: "table", query: "SELECT * FROM x" } }, {}, { connector, schema: "q_t", tone: "light", font: "sans-serif", consolidate });
+  const app = startDoc({ t: { type: "table", query: "SELECT * FROM x" } }, {}, { renderer, connector, schema: "q_t", tone: "light", font: "sans-serif", consolidate });
   const line = (y: string) => ({ mark, data: { from: "t" }, x: "year", y });
   await app.draw([{ el: document.createElement("div"), spec: { plot: [line("a"), line("b")], width } }]);
   await app.settled();
