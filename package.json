@@ -36,6 +36,10 @@
       "types": "./dist/runtime.d.ts",
       "default": "./dist/runtime.js"
     },
+    "./extensions": {
+      "types": "./dist/extensions.d.ts",
+      "default": "./dist/extensions.js"
+    },
     "./spec": {
       "types": "./dist/spec.d.ts",
       "default": "./dist/spec.js"

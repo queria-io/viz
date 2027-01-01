@@ -1,16 +1,18 @@
 import { Coordinator, type Connector } from "@uwdata/mosaic-core";
 import { astToDOM, parseSpec, type Spec } from "@uwdata/mosaic-spec";
 import { createAPIContext } from "@uwdata/vgplot";
+import { compose, type SpecExtension } from "./mosaic/extensions.js";
 import { checkFeatures } from "./mosaic/features.js";
 import { FORMAT_KEY, isFormat } from "./mosaic/formats.js";
 import { keepLinks } from "./mosaic/href.js";
 import { settle } from "./mosaic/settle.js";
 
-export type { Spec };
+export type { Spec, SpecExtension };
 
 type CoordinatorOptions = NonNullable<ConstructorParameters<typeof Coordinator>[1]>;
 
 export type RenderSpecOptions = Pick<CoordinatorOptions, "preagg" | "consolidate"> & {
+  extensions?: readonly SpecExtension[];
   /** Omit for inline rows. Never fall back to Mosaic's default REST server. */
   connector?: Connector;
   /** Base URL for relative data files in this spec. */
@@ -28,7 +30,7 @@ const offline: Connector = {
 function checkFormats(node: object) {
   for (const [key, value] of Object.entries(node)) {
     if (FORMAT_KEY.test(key) && isFormat(value)) {
-      throw new Error(`Use @queria-io/viz/viewer for the Queria format "${value}"`);
+      throw new Error(`Use numberFormats() or @queria-io/viz/viewer for the Queria format "${value}"`);
     }
     if ((key === "plot" || key === "hconcat" || key === "vconcat") && Array.isArray(value)) {
       for (const part of value) if (part && typeof part === "object") checkFormats(part);
@@ -38,14 +40,16 @@ function checkFormats(node: object) {
 }
 
 /** Render a trusted Mosaic specification without a dashboard, theme or input overrides. */
-export async function renderSpec(el: HTMLElement, spec: Spec, { connector, baseURL, preagg, consolidate }: RenderSpecOptions = {}) {
+export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [], connector, baseURL, preagg, consolidate }: RenderSpecOptions = {}) {
+  checkFeatures(source);
+  const { spec, mount } = extensions.length ? compose(source, extensions) : { spec: source };
   checkFormats(spec);
-  checkFeatures(spec);
   const ast = parseSpec(spec);
   const coordinator = new Coordinator(connector ?? offline, { logger: null, preagg, consolidate });
   try {
     const api = createAPIContext({ coordinator });
     const { element, params } = await astToDOM(ast, { api, baseURL });
+    const restore = mount?.(element);
     const stop = keepLinks(element);
     el.replaceChildren(element);
     return {
@@ -53,6 +57,7 @@ export async function renderSpec(el: HTMLElement, spec: Spec, { connector, baseU
       settled: () => settle(coordinator),
       finalize() {
         stop();
+        restore?.();
         coordinator.clear();
         if (element.parentNode === el) element.remove();
       },
