@@ -15,7 +15,7 @@ import { wholesOf } from "./whole.js";
 import { showError } from "./show-error.js";
 import { tableView } from "./table-view.js";
 import type { DocApp } from "./render.js";
-import { followedIn, selectedLine } from "./selected.js";
+import { followedIn, selectedLine, type SelectionLabels } from "./selected.js";
 import { fromNames, hashOf, usedData } from "./theme.js";
 import { splitTextValues, textValues, type ValueSpec } from "./value.js";
 
@@ -58,6 +58,8 @@ export type Doc = {
 };
 
 export type RenderDocOptions = {
+  /** Display names for point selection buttons, by parameter, field and value. */
+  selectionLabels?: SelectionLabels;
   /** Loaded once per document containing maps. The main entry supplies this by default. */
   loadMap?: () => Promise<Pick<typeof import("../mosaic-map/map.js"), "queriaMap">>;
   /** Run SQL as Arrow IPC. Supply sources for version checks on recorded answers. */
@@ -418,7 +420,7 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   const passed = new Map(through.map((t) => [t.name, t.source]));
   const followed = new Set([...followedIn(read, { ...doc.params, ...Object.fromEntries([...passed].map(([name, from]) => [name, { include: [`$${from}`] }])) })].filter((n) => !passed.has(n)));
   const clickable = new Set(specs.filter(({ block }) => links.has(block.id) || togglesIn(block.spec).some((n) => followed.has(n))).map(({ block }) => tabOf(doc, block)));
-  const line = selectedLine(selected, { locale });
+  const line = selectedLine(selected, { locale, selectionLabels: options.selectionLabels });
   // The height left for the figure: the block's rows without the card's room, its title and its description, which can wrap.
   const roomOf = (block: DocBlock, { h }: Place, box: HTMLElement): number => {
     const above = box.querySelector<HTMLElement>(":scope > .queria-block-description");
