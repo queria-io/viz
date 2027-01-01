@@ -1,5 +1,5 @@
 import type { CircleLayerSpecification, ExpressionSpecification, FilterSpecification, LayerSpecification, Map as MapLibreMap, PointLike, StyleSpecification } from "maplibre-gl";
-import { fetchFrom } from "./fetch.js";
+import { fetchFrom } from "../http.js";
 import type { Tone } from "./tone.js";
 import { mapTooltip } from "./tooltip.js";
 

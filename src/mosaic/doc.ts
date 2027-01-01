@@ -2,10 +2,10 @@
 import { controls, type DocControls } from "./controls.js";
 import { checkFeatures } from "./features.js";
 import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
-import type { Connection } from "../client.js";
+import type { ArrowConnection, SourceConnection } from "../connection.js";
 import { fontOf, ROLES, TONES, toneOf, type Tone } from "../render/look.js";
 import { isTheme, type Theme, themeOf, type ThemeSetting } from "../render/themes.js";
-import { bytesOf, hasMerged, queriaConnector, recordingConnector, replayConnector, sameVersions, versionsOf, recordTables, tableFallback, type TableConnection, type Recorded } from "./connector.js";
+import { bytesOf, hasMerged, arrowConnector, recordingConnector, replayConnector, sameVersions, versionsOf, recordTables, tableFallback, type TableConnection, type Recorded } from "./connector.js";
 import type { ComputeData, ComputeFn } from "./compute.js";
 import type { SearchFn } from "../mosaic-map/map.js";
 import { linkDoc } from "./link.js";
@@ -59,8 +59,8 @@ export type Doc = {
 export type RenderDocOptions = {
   /** Loaded once per document containing maps. The main entry supplies this by default. */
   loadMap?: () => Promise<Pick<typeof import("../mosaic-map/map.js"), "queriaMap">>;
-  /** Runs the SQL. Needed unless every query has a recorded answer, or the marks are given their rows. */
-  connection?: Pick<Connection, "arrow" | "sources"> & Partial<TableConnection>;
+  /** Run SQL as Arrow IPC. Supply sources for version checks on recorded answers. */
+  connection?: ArrowConnection & Partial<SourceConnection & TableConnection>;
   /** Open only on a miss in a record with tables. The caller validates the document and its versions. */
   tableConnection?: () => TableConnection | Promise<TableConnection>;
   /**
@@ -473,8 +473,8 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
     throw Error("Recorded tables do not match the document");
   // Replays of different snapshots can coexist on the same page without sharing mutable tables.
   const schema = tables ? `q_replay_${++replayId}` : `q_${hashOf(JSON.stringify([usedData(data, [...read, ...through.flatMap((t) => t.reads.map((from) => ({ from })))]), source.params ?? {}]))}`;
-  const live = options.connector ?? (options.connection ? queriaConnector(options.connection, { schema }) : undefined);
-  const versions = async () => versionsOf((await options.connection?.sources()) ?? []);
+  const live = options.connector ?? (options.connection ? arrowConnector(options.connection, { schema }) : undefined);
+  const versions = async () => versionsOf((await options.connection?.sources?.()) ?? []);
   const fresh = !tables && options.recorded && options.connection ? sameVersions(options.recorded.versions, await versions()) : true;
   const open = options.tableConnection ?? (options.connection?.loadTable ? () => options.connection as TableConnection : undefined);
   const restored = tables && open ? tableFallback(tables, schema, open) : undefined;

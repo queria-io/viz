@@ -8,7 +8,7 @@ export {
   type Dataset,
   type Declared,
   type License,
-} from "./client.js";
+} from "./queria.js";
 export { lit } from "./sql.js";
 export * from "./render/index.js";
 export * from "./mosaic/index.js";

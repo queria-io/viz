@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { type Connection, type ConnectOptions, connect } from "../client.js";
+import { type Connection, type ConnectOptions, connect } from "../queria.js";
 
 const Context = createContext<Connection | null>(null);
 

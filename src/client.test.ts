@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aliases, connect, hints, outsideDataPathSql, rootOf, lookup, parseDatasets, shareLink, sharePayload } from "./client.js";
+import { connect, shareLink, sharePayload } from "./queria.js";
+import { hints } from "./queria/client.js";
+import { outsideDataPathSql, rootOf } from "./queria/catalog.js";
+import { aliases, lookup, parseDatasets } from "./queria/datasets.js";
 
 describe("aliases", () => {
   it("uses the last part of each name as the alias", () => {
