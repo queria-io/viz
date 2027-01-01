@@ -245,7 +245,7 @@ export const withThrough = <T>(spec: T, through: readonly Through[]): T => {
 export const throughParams = (through: readonly Through[], params: Params = {}): Record<string, unknown> =>
   Object.fromEntries(
     through.map(({ name, source }) => {
-      const { include: _include, value: _value, ...rest } = (params[source] ?? { select: "crossfilter" }) as Record<string, unknown>;
+      const { include: _include, value: _value, clauses: _clauses, ...rest } = (params[source] ?? { select: "crossfilter" }) as Record<string, unknown>;
       return [name, rest];
     }),
   );

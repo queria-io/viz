@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import { clausePoint, clausePoints, isSelection } from "@uwdata/mosaic-core";
+import { clauseInterval, clauseIntervals, clausePoint, clausePoints, isSelection } from "@uwdata/mosaic-core";
 import { renderDoc, type Doc } from "../viewer.js";
 
 const doc: Doc = {
@@ -70,7 +70,11 @@ it("rejects invalid input before changing values and never silently drops a clau
   a.update(clausePoints(["x"], [[1]], { source: {} }));
   a.update(clausePoints(["y"], [[2]], { source: {} }));
   await view.settled();
-  expect(() => view.snapshot()).toThrow(/point clause/);
+  const multiple = JSON.parse(JSON.stringify(view.snapshot()));
+  await view.clear();
+  await view.restore(multiple);
+  expect(a.clauses.map(c => c.value)).toEqual([[[1]], [[2]]]);
+  expect(view.snapshot()).toEqual(multiple);
   await view.clear();
   expect(view.snapshot().params).toEqual(doc.params);
   view.finalize();
@@ -85,4 +89,50 @@ it("replaces intersect values without delivering an intermediate empty selection
   expect(view.snapshot().params?.area).toEqual({ select: "intersect", value: { region: ["west"] } });
   expect(listener).toHaveBeenCalledTimes(2);
   view.finalize();
+});
+
+it.each(["union", "intersect", "crossfilter"])("reopens %s points, date and XY intervals in a new document", async select => {
+  const view = await open({ ...doc, params: { area: { select } } });
+  await view.settled();
+  const area = view.params.get("area");
+  if (!area || !isSelection(area)) throw Error("missing area");
+  const dates: [Date, Date] = [new Date("2020-01-01"), new Date("2021-02-03")];
+  area.update(clauseIntervals(["x", "y"], [[1.05, 4.8], [-2, 0]], { source: {} }));
+  area.update(clauseInterval("day", dates, { source: {} }));
+  area.update(clausePoints(["code", "ward"], [["01", 1], ["13", 2]], { source: {} }));
+  await view.settled();
+  const saved = JSON.parse(JSON.stringify(view.snapshot()));
+  view.finalize();
+  const copy = await open(saved);
+  try {
+    await copy.settled();
+    const restored = copy.params.get("area");
+    if (!restored || !isSelection(restored)) throw Error("missing area");
+    expect(restored.clauses.map(c => c.value)).toEqual([[[1.05, 4.8], [-2, 0]], dates, [["01", 1], ["13", 2]]]);
+    expect(copy.snapshot()).toEqual(saved);
+    await copy.clear();
+    expect(copy.snapshot().params).toEqual({ area: { select } });
+  } finally {
+    copy.finalize();
+  }
+});
+
+it("validates all clauses before changing a selection", async () => {
+  const view = await open();
+  try {
+    await view.select("city", { id: 7 });
+    const before = view.snapshot();
+    const interval = { type: "interval", fields: ["yr"], value: [2020, 2025] };
+    for (const patch of [
+      { value: [2020] }, { value: [4, 2] }, { value: [0, Infinity] }, { value: [null, 5] },
+      { source: 0 }, { type: "unknown" }, { fields: [] }, { fields: ["x", "y"] },
+    ]) {
+      await expect(view.restore({ params: { ...doc.params, area: {
+        select: "intersect", clauses: [interval, { ...interval, ...patch }],
+      } } })).rejects.toThrow();
+      expect(view.snapshot()).toEqual(before);
+    }
+  } finally {
+    view.finalize();
+  }
 });

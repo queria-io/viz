@@ -58,6 +58,7 @@ export type DrawOptions = {
   connector: Connector;
   /** The schema of the tables Mosaic creates, so that documents on one page keep their tables apart. */
   schema: string;
+  preaggregate?: boolean;
   tone: Tone;
   /** The colors of the charts and maps */
   theme?: Theme;
@@ -136,7 +137,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   }
   const gated: Connector = { query };
   const ViewCoordinator = "DocCoordinator" in renderer ? renderer.DocCoordinator : Coordinator;
-  const coordinator = new ViewCoordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema } });
+  const coordinator = new ViewCoordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema, enabled: options.preaggregate } });
   const active = new Map<string, Param<unknown> | Selection>();
   const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, preferLiteBasemap: options.preferLiteBasemap, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
   const { renderMap } = options;

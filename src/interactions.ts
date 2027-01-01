@@ -24,7 +24,7 @@ function binding(view: View) {
   const existing = bindings.get(view);
   if (existing) return existing;
   trackIncludes(view.params, view.declared, view.signal);
-  const result = bindParams(view.declared, view.params, async () => {}, view.settled, view.signal);
+  const result = bindParams(view.declared, view.params, async () => {}, view.settled, view.signal, view.element);
   bindings.set(view, result);
   return result;
 }

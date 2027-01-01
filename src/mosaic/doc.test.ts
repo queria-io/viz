@@ -2,7 +2,7 @@
 import { expect, it, vi } from "vitest";
 import { tableFromArrays, tableToIPC } from "@uwdata/flechette";
 import { isSelection, type Connector } from "@uwdata/mosaic-core";
-import { renderDoc } from "./doc.js";
+import { renderDoc, usesBrush } from "./doc.js";
 
 it("reads title and description through the same coordinator as text blocks", async () => {
   const el = document.createElement("div");
@@ -139,4 +139,12 @@ it("draws a log scale on a Japanese page", async () => {
   expect(onError).not.toHaveBeenCalled();
   expect([...el.querySelectorAll('[aria-label="x-axis tick label"] text')].map((t) => t.textContent)).toContain("1,000");
   view.finalize();
+});
+
+it("detects nested brushes for recorded table replay without scanning data rows", () => {
+  for (const select of ["interval", "intervalX", "intervalY", "intervalXY"]) {
+    expect(usesBrush({ hconcat: [{ vconcat: [{ plot: [{ select }] }] }] })).toBe(true);
+  }
+  expect(usesBrush({ input: "range" })).toBe(true);
+  expect(usesBrush({ plot: [{ select: "toggleX" }], data: [{ input: "range" }] })).toBe(false);
 });

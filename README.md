@@ -155,7 +155,11 @@ await session.restore(JSON.parse(saved))
 
 Use native `filterBy` alone for matching fields. To link different keys, provide all relationships in one `relations` call. If no mark sets the selection, pass its origin as the second argument, for example `relations(links, { region: "regions" })`.
 
-`selections(view)` also provides `setParam(name, value)` for scalar parameters and `clear()` for all selections. The snapshot stores declared parameters only. It supports JSON scalars and one point clause per selection, including multiple points and composite keys. Interval or multi-clause selections cannot be saved. To reopen, render the same spec and call `state(newView).restore(JSON.parse(saved))`. Call `unsubscribe()` to stop listening and `view.finalize()` when removing the view.
+`selections(view)` also provides `setParam(name, value)` for scalar parameters and `clear()` for all selections. The snapshot stores declared parameters only. It supports JSON scalars, points (including composite keys), and one- or two-dimensional numeric or date ranges on named columns. A single selection can hold several conditions.
+
+For example, declare `period: { select: "intersect" }` in `params` and add `{ select: "intervalX", as: "$period" }` to a plot with a continuous year axis. A second plot can use `filterBy: "$period"`. The snapshot saves data bounds, so a brush can move to its new pixel position after a resize. Keep the same plot and interactor order and mount all saved brushes before restoring. Polygon selections are unsupported.
+
+To reopen, render the same spec and call `state(newView).restore(JSON.parse(saved))`. Call `unsubscribe()` to stop listening and `view.finalize()` when removing the view.
 
 ## Running viewer SQL locally
 
@@ -264,9 +268,9 @@ snapshot of the same document. Only its parameter values are applied.
 - Changes made in the charts and by the API notify subscribers at most once per
   name per frame. Each mutation waits for the view to settle. Call the returned
   function to unsubscribe. Finalizing the view stops notifications.
-- Snapshots support JSON documents with scalar parameters and one point clause
-  per named selection. Unsupported clauses such as ranges and spatial brushes
-  throw on snapshot. Derived selections using `include` are rebuilt. Generated
+- Snapshots support JSON documents with scalar parameters, points and numeric or
+  date ranges, including multiple clauses per named selection. Restore with
+  the same mounted plots in the same order. Polygon brushes throw on snapshot. Derived selections using `include` are rebuilt. Generated
   links, active tabs and map cameras are outside this API. Declare an explicit
   selection for any click you want to save.
 

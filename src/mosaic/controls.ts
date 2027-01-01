@@ -11,9 +11,9 @@ export type DocControls = SelectionControls & {
   restore(saved: Pick<Doc, "params">): Promise<void>;
 };
 
-export function controls(doc: Doc, active: ReadonlyMap<string, Param<unknown> | Selection>, ready: () => Promise<void>, settled: () => Promise<void>) {
+export function controls(root: Element, doc: Doc, active: ReadonlyMap<string, Param<unknown> | Selection>, ready: () => Promise<void>, settled: () => Promise<void>) {
   const controller = new AbortController();
-  const binding = bindParams(doc.params ?? {}, active, ready, settled, controller.signal);
+  const binding = bindParams(doc.params ?? {}, active, ready, settled, controller.signal, root);
   const state = stateControls(binding);
   const api: DocControls = {
     ...selectionControls(binding),
