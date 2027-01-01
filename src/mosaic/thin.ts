@@ -1,9 +1,8 @@
-// A figure drawn on a phone keeps the labels its author wrote for a wide page, and they run into each other. After a
-// plot draws narrow, leave out the labels that have no room, so that the ones left can be read.
+// Axis labels can collide at any width. Only thin text marks on narrow figures.
 
 export type Box = { left: number; right: number; top: number; bottom: number };
 
-/** A figure narrower than this, in pixels, has its labels thinned out. Wider ones are left as their author sees them. */
+/** Width threshold in pixels for text marks inside the plot. */
 export const THIN_BELOW = 480;
 /** Room kept between two labels */
 const GAP = 3;
@@ -35,24 +34,52 @@ export const withRoom = (boxes: readonly Box[], bars: readonly Box[]): number[] 
   return boxes.reduceRight<number[]>((kept, b, i) => (fits(b) && kept.every((k) => !meets(boxes[k], b)) ? [i, ...kept] : kept), []);
 };
 
-const GROUPS = '[aria-label="text"], [aria-label="x-axis tick label"]';
+const TICKS = '[aria-label="x-axis tick label"], [aria-label="y-axis tick label"]';
+const hidden = new WeakMap<SVGTextElement, string>();
 
-/** Hide the labels of a narrow figure that have no room. The labels of one series, on its axis and its marks, are of the same years. */
+// Use the same spacing calculation down a vertical axis as along a horizontal one.
+const transpose = ({ left, right, top, bottom }: Box): Box => ({ left: top, right: bottom, top: left, bottom: right });
+
+/** Measure final glyph positions after layout. Keep the marks, scales and selection targets intact. */
 export const thinLabels = (svg: SVGSVGElement): void => {
   const { width } = svg.getBoundingClientRect();
-  if (width === 0 || width >= THIN_BELOW) return;
-  const bars = [...svg.querySelectorAll('[aria-label="bar"] rect')].filter((r) => !r.closest("[data-whole]")).map((r) => r.getBoundingClientRect());
-  const groups = [...svg.querySelectorAll(GROUPS)].map((g) => {
-    const labels = [...g.querySelectorAll<SVGTextElement>("text")]
-      .map((el) => ({ el, box: el.getBoundingClientRect() }))
-      .filter(({ box }) => box.width > 0)
+  if (!width) return;
+  const narrow = width < THIN_BELOW;
+  const elements = [...svg.querySelectorAll(TICKS + ', [aria-label="text"]')].map((g) => ({
+    kind: g.getAttribute("aria-label"),
+    texts: [...g.querySelectorAll<SVGTextElement>("text")],
+  }));
+  // A resize can reuse the same SVG. Restore only labels hidden by the previous pass.
+  for (const { texts } of elements) for (const el of texts) {
+    const display = hidden.get(el);
+    if (display === undefined) continue;
+    el.style.display = display;
+    hidden.delete(el);
+  }
+  const bars = narrow ? [...svg.querySelectorAll('[aria-label="bar"] rect')].filter((r) => !r.closest("[data-whole]")).map((r) => r.getBoundingClientRect()) : [];
+  const groups = elements.filter(({ kind }) => narrow || kind !== "text").map(({ kind, texts }) => {
+    const vertical = kind === "y-axis tick label";
+    const labels = texts
+      .map((el) => {
+        const box = el.getBoundingClientRect();
+        return { el, box: vertical ? transpose(box) : box };
+      })
+      .filter(({ box }) => box.right > box.left && box.bottom > box.top)
       .sort((a, b) => middle(a.box) - middle(b.box));
     const boxes = labels.map((l) => l.box);
-    return { labels, boxes, step: isSeries(boxes) ? stepOf(boxes) : undefined };
+    return { kind, vertical, labels, boxes, step: isSeries(boxes) ? stepOf(boxes) : undefined };
   });
-  const stepFor = (length: number): number => Math.max(...groups.map((g) => (g.labels.length === length ? (g.step ?? 1) : 1)));
-  groups.forEach(({ labels, boxes, step }) => {
-    const kept = new Set(step === undefined ? withRoom(boxes, bars) : everyFromLast(labels.length, stepFor(labels.length)));
-    labels.forEach(({ el }, i) => !kept.has(i) && (el.style.display = "none"));
+  // Synchronize text marks with their x series on phones, never with a y axis of the same length.
+  const stepFor = (length: number): number => Math.max(...groups.map((g) => (!g.vertical && g.labels.length === length ? (g.step ?? 1) : 1)));
+  groups.forEach(({ kind, vertical, labels, boxes, step }) => {
+    const indices = step === undefined
+      ? withRoom(boxes, kind === "text" ? bars : [])
+      : everyFromLast(labels.length, vertical || !narrow ? step : stepFor(labels.length));
+    const kept = new Set(indices);
+    labels.forEach(({ el }, i) => {
+      if (kept.has(i)) return;
+      hidden.set(el, el.style.display);
+      el.style.display = "none";
+    });
   });
 };

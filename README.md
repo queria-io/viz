@@ -123,7 +123,7 @@ await chart.settled()
 chart.finalize()
 ```
 
-- `autoMargins()` measures tick labels on each draw. Use it with a theme when a larger font needs more space.
+- `autoMargins()` measures tick labels on each draw and hides overlapping x and y ticks at any width. Thinning the ticks preserves the bars and selection targets. Use it with a theme when a larger font needs more space.
 - `numberFormats(locale?)` shortens amounts and handles named formats such as `abs-compact`.
 - `labels()` writes values on a single bar series or at line ends when there is room.
 - `theme(setting?, { tone, font })` sets the palette, grid and typography.
