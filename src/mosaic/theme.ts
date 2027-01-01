@@ -1,9 +1,11 @@
 // Queria's look for Mosaic specs, laid over the spec before Mosaic reads it: blue marks with their values, gray for what is
 // not highlighted, light to dark blue for amounts and red to blue around 0 for signs, the page's font, and number formats by name. Offset bar labels in dark charts get a contrast check.
-import { FORMAT_KEY, isFormat, type FormatName } from "./formats.js";
+import { amountOf, labelFormat, measureOf, withFormats } from "./numbers.js";
+import { LINES, colorsByColumn, paintDefaults, paintMarks, withRoles } from "./paint.js";
+import type { Tone } from "../render/look.js";
+export { formatOf } from "./numbers.js";
+export { withRoles } from "./paint.js";
 export { FORMATS, type FormatName } from "./formats.js";
-import { DIVERGING, mix } from "../mosaic-map/palette.js";
-import { TONES, type Tone } from "../render/look.js";
 import { type Theme, themeOf } from "../render/themes.js";
 import { tipOptions } from "./tip.js";
 import { isColor } from "./signs.js";
@@ -11,51 +13,6 @@ import { labeledMark, labelRender } from "./labels.js";
 
 type Spec = Record<string, unknown>;
 
-/** The function a format name stands for. Values that are not numbers are written as they are. */
-export const formatOf = (format: FormatName, locale?: string): ((v: unknown) => string) => {
-  const abs = format.startsWith("abs-");
-  const name = abs ? format.slice(4) : format;
-  const nf =
-    name === "percent"
-      ? new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 })
-      : new Intl.NumberFormat(name === "ja-compact" ? "ja-JP" : locale, { notation: "compact", maximumSignificantDigits: 3 });
-  const full = new Intl.NumberFormat(name === "ja-compact" ? "ja-JP" : locale, { maximumFractionDigits: 2, useGrouping: abs });
-  return (v) => {
-    if (typeof v !== "number" && typeof v !== "bigint") return v === null || v === undefined ? "" : String(v);
-    const n = abs ? Math.abs(Number(v)) : Number(v);
-    // Years and other numbers under 10,000 stay as written.
-    return name !== "percent" && Math.abs(n) < 10000 ? full.format(n) : nf.format(n);
-  };
-};
-
-/**
- * How amounts are written when the spec names no format: 1405万 on a Japanese page and 14.05M on an English one, and
- * numbers under 10,000 in full.
- */
-const amountOf = (locale: string | undefined, digits: number): ((v: unknown) => string) => {
-  const short = new Intl.NumberFormat(locale, { notation: "compact", maximumSignificantDigits: digits });
-  const full = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-  return (v) => {
-    if (typeof v !== "number" && typeof v !== "bigint") return v === null || v === undefined ? "" : String(v);
-    return (Math.abs(Number(v)) < 10000 ? full : short).format(v);
-  };
-};
-
-/** How a value is written on its mark: as the axis is, with a digit more than the axis has room for. */
-const labelFormat = (format: unknown, normalized: boolean, locale?: string): ((v: unknown) => string) => {
-  if (format === "percent" || format === "abs-percent") return formatOf(format, locale);
-  if (normalized) return formatOf("percent", locale);
-  const write = amountOf(format === "ja-compact" || format === "abs-ja-compact" ? "ja-JP" : locale, 4);
-  return typeof format === "string" && format.startsWith("abs-") ? (v) => write(typeof v === "number" ? Math.abs(v) : v) : write;
-};
-
-/** Marks drawn with lines: their color is the stroke. */
-const STROKED = new Set([
-  "line", "lineX", "lineY", "ruleX", "ruleY", "tickX", "tickY", "link", "arrow", "vector", "vectorX", "vectorY", "spike",
-  "regressionY", "contour", "delaunayLink", "delaunayMesh", "hull", "voronoiMesh", "densityX", "densityY",
-]);
-/** Marks that draw a line through the rows, drawn 2px wide unless the spec sets strokeWidth. */
-const LINES = new Set(["line", "lineX", "lineY", "regressionY"]);
 /** Whether a mark can show its values on hover: not text, rules, ticks, axes and the like. */
 const canTip = (e: unknown): e is Spec =>
   isObject(e) && typeof e.mark === "string" && e.mark !== "text" && !/^(rule|tick|axis|grid|frame|graticule|sphere|image|geo$)/.test(e.mark);
@@ -82,9 +39,6 @@ const STACKED = new Set(["barX", "barY", "rectX", "rectY", "areaX", "areaY"]);
  * sets order. Plot would stack in the order of the rows, which can change from one bar to the next.
  */
 const orderOf = (e: Spec): Spec => (!STACKED.has(String(e.mark)) || "order" in e || !colorsByColumn(e) ? {} : { order: "z" });
-/** Marks the look leaves as Plot draws them. */
-const KEEP = /^(axis|grid|frame|graticule|sphere|image|geo$)/;
-
 /**
  * Ticks of an x axis in Japanese: dates as Plot writes them in English, with 月 and 年 (1 / 12月 under the first day
  * of a month, 12月 / 2026年 under the first month of a year, 9:00 / 12月8日 under the first time of a day), and numbers
@@ -117,73 +71,12 @@ const isObject = (v: unknown): v is Spec => typeof v === "object" && v !== null 
 
 export type LookOptions = { title?: string; tone?: Tone; font?: string; locale?: string; theme?: Theme };
 
-/** Formats named in the values of an object, replaced by their functions. */
-const withFormats = (o: Spec, locale?: string): Spec =>
-  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, FORMAT_KEY.test(k) && isFormat(v) ? formatOf(v, locale) : v]));
-
-/**
- * The colors of numbers, as the map colors them: light to dark blue, or red below 0 and blue above on a diverging
- * scale ("colorScale": "diverging" or "colorPivot"). Plot reads interpolate only for numbers, so categories keep
- * Plot's colors. A spec that sets its own colors keeps them.
- */
-const numberColors = (spec: Spec, { ramp }: Theme): Spec => {
-  if (["colorScheme", "colorRange", "colorInterpolate"].some((k) => k in spec) || spec.colorScale === "identity") return {};
-  const diverging = "colorPivot" in spec || (typeof spec.colorScale === "string" && spec.colorScale.startsWith("diverging"));
-  const stops = diverging ? DIVERGING : ramp;
-  return { colorInterpolate: (t: number) => mix(stops, Math.min(1, Math.max(0, t))) };
-};
-
 /**
  * Room under the x axis for two lines of tick labels (6 over 12月) and the axis' label. Plot puts the label at the bottom edge of the figure, 30px below the axis by
  * default, where two lines of 14px tick labels (6 over 12月) and the label touch.
  */
 const bottomMargin = (spec: Spec): Spec =>
   "marginBottom" in spec || spec.xAxis === "top" || spec.xAxis === null ? {} : spec.xLabel !== null ? { marginBottom: 48 } : measureOf(spec) === "y" ? { marginBottom: 40 } : {};
-
-/**
- * Faint lines at the ticks of the value axis, so a value can be read off it: x for barX, rectX, areaX, lineX and dotX, y
- * otherwise. None when the spec sets a grid or draws cells, rasters or shapes, which cover the plot.
- */
-const gridOf = (spec: Spec): Spec => {
-  if ("grid" in spec || "yGrid" in spec || "xGrid" in spec || !Array.isArray(spec.plot)) return {};
-  const marks = spec.plot.flatMap((e) => (isObject(e) && typeof e.mark === "string" ? [e.mark] : []));
-  if (marks.some((m) => /^(cell|raster|heatmap|contour|density$|geo|hexagon)/.test(m))) return {};
-  return marks.some((m) => /^(barX|rectX|areaX|lineX|dotX)$/.test(m)) ? { xGrid: true } : { yGrid: true };
-};
-
-/**
- * What a theme draws behind the marks: a panel, and grid lines in its color. Plot draws the grid of `yGrid: true` under
- * every mark, where the panel would cover it, so the grid is a mark over the panel. A figure without axes, such as a
- * sparkline, has neither.
- */
-const groundOf = (spec: Spec, { panel, grid }: Theme): { marks: Spec[]; attributes: Spec } => {
-  if ((!panel && !grid) || spec.axis === null || (spec.xAxis === null && spec.yAxis === null)) return { marks: [], attributes: {} };
-  const lines = (["x", "y"] as const).filter((k) => (spec[`${k}Grid`] ?? spec.grid) === true);
-  return {
-    marks: [...(panel ? [{ mark: "frame", fill: panel, stroke: "none" }] : []), ...lines.map((k) => ({ mark: k === "x" ? "gridX" : "gridY", stroke: grid, strokeOpacity: 1 }))],
-    attributes: { ...("grid" in spec && { grid: false }), ...Object.fromEntries(lines.map((k) => [`${k}Grid`, false])) },
-  };
-};
-
-// Only correct fixed dark ink on offset labels outside bars. Text placed on
-// top of a mark may need dark ink even when the page is dark.
-const darkInk = (fill: unknown): boolean => {
-  if (typeof fill !== "string") return false;
-  if (fill.toLowerCase() === "black") return true;
-  if (!/^#([a-f0-9]{3}|[a-f0-9]{6})$/i.test(fill)) return false;
-  const hex = fill.length === 4 ? fill.slice(1).replace(/./g, "$&$&") : fill.slice(1);
-  const rgb = Number.parseInt(hex, 16);
-  return 0.2126 * (rgb >> 16) + 0.7152 * ((rgb >> 8) & 255) + 0.0722 * (rgb & 255) < 100;
-};
-
-/** Marks that measure along one axis, and lay out names or time along the other */
-const MEASURED = /^(bar|rect|area|line)([XY])$/;
-
-/** The axis a plot measures along, when its marks agree on one */
-const measureOf = (spec: Spec): "x" | "y" | undefined => {
-  const axes = new Set((spec.plot as unknown[]).flatMap((e) => (isObject(e) ? (MEASURED.exec(String(e.mark))?.[2] ?? []) : [])));
-  return axes.size === 1 ? (axes.has("X") ? "x" : "y") : undefined;
-};
 
 const hasFacets = (spec: Spec): boolean => (spec.plot as unknown[]).some((e) => isObject(e) && ("fx" in e || "fy" in e));
 
@@ -208,49 +101,19 @@ const axesOf = (spec: Spec, locale?: string): Spec => {
 /** A plot's marks and interactors in Queria's look. */
 const lookOfPlot = (plot: Spec, entries: unknown[], options: LookOptions): unknown[] => {
   const { tone = "light", locale, theme = themeOf(undefined, tone) } = options;
-  const { fg, base } = TONES[tone];
-  const { main, quiet } = theme.roles;
-  // Series have the main color, and gray next to marks colored by a column. A highlight grays what is not selected.
-  const markBefore = (i: number): number => {
-    for (let j = i - 1; j >= 0; j--) if (isObject(entries[j]) && typeof (entries[j] as Spec).mark === "string") return j;
-    return -1;
-  };
   const tipOf = tipAt(entries, plot, options);
-  const outside = (text: Spec) => tone === "dark" && !plot.style && entries.some((m) => {
-    if (!isObject(m) || m.x !== text.x || m.y !== text.y) return false;
-    return (m.mark === "barX" && Number(text.dx) > 0) || (m.mark === "barY" && Number(text.dy) < 0);
-  });
-  const highlighted = new Set(entries.flatMap((e, i) => (isObject(e) && e.select === "highlight" ? [markBefore(i)] : [])));
-  const grouped = entries.some(colorsByColumn);
   const labeled = labeledMark(plot, entries);
   const measure = plot[labeled?.mark === "barX" ? "xTickFormat" : "yTickFormat"];
   const format = labelFormat(measure, labeled?.offset === "normalize", locale);
-  return entries.map((entry, i) => {
-    if (!isObject(entry)) return entry;
+  return paintMarks(plot, entries, theme, tone, (entry, i) => {
     const { labels: _, ...e } = entry;
-    if (typeof e.mark === "string") {
-      // Plot's 1.5px lines read thin at a dashboard's size
-      const mark = { ...(LINES.has(e.mark) && !("strokeWidth" in e) ? { strokeWidth: theme.lineWidth } : {}), ...sortOf(e), ...orderOf(e), ...withFormats(e, locale), ...tipOf(i, e), ...(entry === labeled && { render: labelRender(e, { roles: theme.roles, format }) }) };
-      if (e.mark === "text" && !e.stroke && darkInk(e.fill) && outside(e)) return { ...mark, fill: fg };
-      if (KEEP.test(e.mark) || "fill" in e || "stroke" in e) return mark;
-      if (e.mark === "text") return { ...mark, fill: fg };
-      const series = !/^(rule|tick|link|arrow|vector|spike)/.test(e.mark);
-      const color = highlighted.has(i) || (series && !grouped) ? main : base;
-      return STROKED.has(e.mark) ? { ...mark, stroke: color } : { ...mark, fill: color };
-    }
-    if (e.select === "highlight") {
-      const own = Object.keys(e).some((k) => k !== "select" && k !== "by");
-      const mark = entries[markBefore(i)];
-      const stroked = isObject(mark) && typeof mark.mark === "string" && STROKED.has(mark.mark);
-      return own ? e : { ...e, [stroked ? "stroke" : "fill"]: quiet };
-    }
-    return e;
+    return {
+      ...sortOf(e), ...orderOf(e), ...withFormats(e, locale), ...tipOf(i, e),
+      ...(entry === labeled && { render: labelRender(e, { roles: theme.roles, format }) }),
+    };
   });
 };
 
-/** Whether a mark colors by a column, as `"fill": "medium"` does, and not with a color such as `"fill": "#7846be"`. */
-const colorsByColumn = (e: unknown): boolean =>
-  isObject(e) && typeof e.mark === "string" && (["fill", "stroke"] as const).some((k) => typeof e[k] === "string" && !isColor(e[k]));
 
 /**
  * The plot's entries with a color legend when a mark colors by a column and the plot has no legend of its own. Colors
@@ -271,19 +134,6 @@ const colorLabel = (spec: Spec): Spec => {
 };
 
 /**
- * The colors named by role, "var(--queria-main)" or "var(--queria-main, #3460fb)", as the colors of the theme. They are
- * written into the spec, so that images of a plot have them too. Rows given in place of a table are left as they are.
- */
-export const withRoles = (v: unknown, roles: Theme["roles"]): unknown => {
-  if (typeof v === "string") {
-    const role = /^var\(--queria-([a-z-]+)\s*(,.*)?\)$/.exec(v.trim())?.[1];
-    return role !== undefined && role in roles ? roles[role as keyof typeof roles] : v;
-  }
-  if (Array.isArray(v)) return v.map((x) => withRoles(x, roles));
-  return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "data" ? x : withRoles(x, roles)])) : v;
-};
-
-/**
  * The spec in Queria's look. Plots get marks in the colors of the theme with their values written on them, a legend for colors by a
  * column, amounts in short form, the page's font and muted axes;
  * formats named by FORMATS become functions; the map component becomes the input Queria draws it with.
@@ -293,9 +143,13 @@ export const withLook = (named: Spec, options: LookOptions = {}): Spec => {
   const spec = withRoles(named, theme.roles) as Spec;
   if (Array.isArray(spec.plot)) {
     const axes = axesOf(spec, locale);
-    const ground = groundOf({ ...gridOf(spec), ...spec }, theme);
-    const style = { fontFamily: font, fontSize: "14px", color: TONES[tone].muted, background: "transparent" };
-    return { ...numberColors(spec, theme), ...colorLabel(spec), ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}), ...axes, ...bottomMargin({ ...axes, ...spec }), ...gridOf(spec), ...withFormats(spec, locale), ...ground.attributes, style: isObject(spec.style) ? { ...style, ...spec.style } : (spec.style ?? style), plot: [...ground.marks, ...withLegend(spec, lookOfPlot(spec, spec.plot, options))] };
+    const paint = paintDefaults(spec, theme, tone, font);
+    return {
+      ...paint.defaults, ...colorLabel(spec),
+      ...(locale?.startsWith("ja") && !("xTickFormat" in spec) ? { xTickFormat: jaTicks } : {}),
+      ...axes, ...bottomMargin({ ...axes, ...spec }), ...withFormats(spec, locale),
+      ...paint.attributes, plot: [...paint.marks, ...withLegend(spec, lookOfPlot(spec, spec.plot, options))],
+    };
   }
   if (Array.isArray(spec.map)) {
     const { map, ...attributes } = spec;

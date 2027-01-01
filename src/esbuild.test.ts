@@ -95,3 +95,19 @@ it("draws native specs without bundling the dashboard or its data readers", asyn
     expect(modules).not.toMatch(/src\/mosaic\/(doc|render|controls|relations|connector|table|theme|lines)\.|duckdb-wasm|@queria-io\/fdl|maplibre-gl|squirreling/);
   }
 }, 30000);
+
+it.each([
+  ["autoMargins", ["fit"]],
+  ["numberFormats", ["numbers"]],
+  ["labels", ["labels", "numbers"]],
+  ["theme", ["paint"]],
+] as const)("only bundles the helpers used by %s", async (name, expected) => {
+  const result = await build({
+    stdin: { contents: `export { ${name} } from "./src/extensions.js"`, resolveDir: process.cwd() },
+    bundle: true, format: "esm", write: false, metafile: true, minify: true,
+  });
+  const files = Object.entries(Object.values(result.metafile.outputs)[0].inputs)
+    .filter(([, info]) => info.bytesInOutput > 0).map(([path]) => path);
+  const modules = files.flatMap((path) => path.match(/mosaic\/(fit|labels|numbers|paint|plot-api|theme)\.ts$/)?.slice(1) ?? []);
+  expect(modules.sort()).toEqual(expected);
+});

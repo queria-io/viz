@@ -84,11 +84,30 @@ the same private schema for table registration, queries and pre-aggregation
 (for example, `preagg: { schema: "q_spec" }`), or set `preagg: { enabled: false }`.
 Only render specs you trust, as data definitions may execute SQL.
 
-Use `renderSpec` from `/viewer` or the main entry to retain the document defaults,
-automatic margins, Queria formats such as `abs-compact`, recording and controls.
-Use `renderDoc` for relations between different column names, document blocks and tabs.
-With `/spec`, use standard `filterBy` on matching fields and set margins explicitly
-for long tick labels. The two renderers can coexist on one page.
+Pick individual extensions for the same spec. With a tree-shaking bundler, unused
+extensions can be omitted from the build.
+
+```ts
+import { autoMargins, numberFormats, labels, theme } from "@queria-io/viz/extensions"
+
+const chart = await renderSpec(element, spec, {
+  extensions: [autoMargins(), numberFormats("ja-JP"), labels(), theme("digital")],
+})
+await chart.settled()
+// On unmount:
+chart.finalize()
+```
+
+- `autoMargins()` measures tick labels on each draw. Use it with a theme when a larger font needs more space.
+- `numberFormats(locale?)` shortens amounts and handles named formats such as `abs-compact`.
+- `labels()` writes values on a single bar series or at line ends when there is room.
+- `theme(setting?, { tone, font })` sets the palette, grid and typography.
+
+Order is immaterial. The first instance of each extension wins. These options
+only change the presentation. Use Mosaic's `filterBy` on matching fields.
+Use `renderSpec` from `/viewer` or the main entry for the full document defaults,
+recording and controls. Use `renderDoc` for relations between different column
+names, document blocks and tabs. The two renderers can coexist on one page.
 
 ## Running viewer SQL locally
 

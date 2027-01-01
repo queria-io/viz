@@ -2,6 +2,7 @@
 // They are drawn with the mark itself, from the rows it draws: no query, scale or other mark changes. A plot that has
 // text of its own, or several bar or line marks, says what it labels: Queria adds nothing. `"labels": false` on the
 // mark turns them off.
+import { SIZE, widthOf } from "./text-width.js";
 import type { Roles } from "../render/themes.js";
 
 type Spec = Record<string, unknown>;
@@ -12,9 +13,8 @@ type Next = (index: ArrayLike<number>, scales: unknown, values: Values, dimensio
 type Render = (...args: [...Parameters<Next>, Next]) => SVGGElement;
 type Label = { x: number; y: number; text: string; anchor: "start" | "middle" | "end"; fill: string };
 
-export type LabelOptions = { roles: Roles; format: (v: unknown) => string };
+export type LabelOptions = { outlineBars?: boolean; roles: Roles; format: (v: unknown) => string };
 
-const SIZE = 12;
 const GAP = 5;
 /** Bars thinner than this have no room for a label */
 const THIN = 13;
@@ -38,10 +38,6 @@ export const labeledMark = (plot: Spec, entries: readonly unknown[]): Spec | und
   if ((`${value}Axis` in plot ? plot[`${value}Axis`] : plot.axis) === null) return undefined;
   return value in mark && !(`${value}1` in mark) && !(`${value}2` in mark) ? mark : undefined;
 };
-
-/** The width of a text in pixels, without layout: wide characters take a full em, digits and letters part of one. */
-export const widthOf = (text: string): number =>
-  [...text].reduce((w, c) => w + (/[.,:\s]/.test(c) ? 0.3 : c.charCodeAt(0) < 256 ? 0.6 : 1), 0) * SIZE;
 
 const channelsOf = (color: string): number[] | undefined => {
   const hex = /^#([a-f0-9]{6})$/i.exec(color)?.[1];
@@ -135,7 +131,7 @@ const endLabels = (ends: readonly End[], size: Dimensions, { ink, card }: Roles)
     });
 };
 
-const draw = (group: SVGGElement, labels: readonly Label[], ends: readonly End[], { ink, card }: Roles): void => {
+const draw = (group: SVGGElement, labels: readonly Label[], ends: readonly End[], { ink, card }: Roles, outlineBars = false): void => {
   if (labels.length + ends.length === 0) return;
   const make = (name: string, attributes: Record<string, string | number>): SVGElement => {
     const el = group.ownerDocument.createElementNS("http://www.w3.org/2000/svg", name);
@@ -149,8 +145,8 @@ const draw = (group: SVGGElement, labels: readonly Label[], ends: readonly End[]
     ...ends.map((e) => make("circle", { cx: e.x, cy: e.y, r: 3.5, fill: e.color })),
     ...labels.map(({ x, y, text, anchor, fill }) => {
       // An outline in the page's color keeps a label apart from the line it is next to.
-      const outline: Record<string, string | number> = ends.length > 0 ? { stroke: card, "stroke-width": 3, "stroke-linejoin": "round", "paint-order": "stroke" } : {};
-      const el = make("text", { x, y, dy: "0.35em", "text-anchor": anchor, fill, ...outline });
+      const outline: Record<string, string | number> = ends.length > 0 || outlineBars ? { stroke: card, "stroke-width": 3, "stroke-linejoin": "round", "paint-order": "stroke" } : {};
+      const el = make("text", { x, y, dy: "0.35em", "text-anchor": anchor, fill: outlineBars ? ink : fill, ...outline });
       el.textContent = text;
       return el;
     }),
@@ -166,6 +162,6 @@ export const labelRender =
     const ends = mark.mark === "lineY" ? lineEnds(group, index, values, options) : [];
     const labels = mark.mark === "lineY" ? endLabels(ends, dimensions, options.roles) : barLabels(group, index, values, dimensions, mark.mark === "barX", options);
     // Mosaic finds the rows of a mark by its place in the figure, right after Plot has drawn it: the labels come after.
-    queueMicrotask(() => draw(group, labels, ends, options.roles));
+    queueMicrotask(() => draw(group, labels, ends, options.roles, options.outlineBars));
     return group;
   };

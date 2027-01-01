@@ -3,9 +3,7 @@ import { showError } from "./show-error.js";
 // the figure, and so are the texts of marks at the end of the scale (the number past the longest bar) and names turned
 // under the x axis. After a plot draws, widen the margin on the side its labels spill over and draw it once more.
 
-import type { Tone } from "../render/look.js";
-import { focusOnClick, markClickable, showWholes } from "./focus.js";
-import { widthOf } from "./labels.js";
+import { widthOf } from "./text-width.js";
 import { thinLabels } from "./thin.js";
 
 type Box = { left: number; right: number; top?: number; bottom?: number };
@@ -110,15 +108,25 @@ type MosaicPlot = {
   synch?: { resolve: () => void };
 };
 
+type Hooks = {
+  prepare?: (plot: MosaicPlot) => void;
+  after?: (plot: MosaicPlot) => void;
+  onError?: (error: unknown) => void;
+};
+
 /**
  * Make each plot under the element widen its margins to its labels whenever it draws. A plot that cannot draw its rows
  * (Plot throws on a channel it cannot read) shows the error in its place, instead of an empty figure.
  */
-export const fitPlots = (root: Element, { tone = "light", onError }: { tone?: Tone; onError?: (error: unknown) => void } = {}): void => {
-  root.querySelectorAll<HTMLElement & { value?: MosaicPlot }>("div.plot").forEach((el) => {
+export const fitMargins = (root: Element, { prepare, after, onError }: Hooks = {}) => {
+  const restore: (() => void)[] = [];
+  const plots = root.matches("div.plot") ? [root] : root.querySelectorAll("div.plot");
+  plots.forEach((node) => {
+    const el = node as HTMLElement & { value?: MosaicPlot };
     const plot = el.value;
     if (!plot || typeof plot.render !== "function") return;
-    focusOnClick(plot, tone);
+    prepare?.(plot);
+    const original = plot.render;
     const draw = plot.render.bind(plot);
     const render = async (): Promise<void> => {
       try {
@@ -156,7 +164,7 @@ export const fitPlots = (root: Element, { tone = "light", onError }: { tone?: To
         ...(spill.bottom > bottom ? { marginBottom: spill.bottom } : {}),
       };
     };
-    plot.render = async () => {
+    const fittedRender = async () => {
       await render();
       const fitted = fit();
       if (fitted) {
@@ -165,9 +173,13 @@ export const fitPlots = (root: Element, { tone = "light", onError }: { tone?: To
         fit();
       }
       const svg = plot.element.querySelector("svg");
-      showWholes(plot);
+      after?.(plot);
       if (svg?.isConnected) thinLabels(svg);
-      markClickable(plot);
     };
+    plot.render = fittedRender;
+    restore.push(() => {
+      if (plot.render === fittedRender) plot.render = original;
+    });
   });
+  return () => restore.forEach((undo) => undo());
 };
