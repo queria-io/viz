@@ -396,15 +396,16 @@ export const connect = ({ datasets, apiUrl = API, wasmUrl, token }: ConnectOptio
   return { sql, arrow, sources, shareUrl, loadTable, releaseSchema };
 };
 
-/** What queria.io/s opens: a report document with one block that shows the result of the SQL as a table. */
+/** What queria.io/s opens: a document with one block that shows the result of the SQL as a table. */
 export const sharePayload = (sql: string, datasets: readonly { alias: string; qualifiedName: string }[]) => ({
-  version: 1,
+  version: 3,
   title: "Queria",
-  view: "report",
-  data: "latest",
-  params: [],
+  layout: "flow",
   ...(datasets.length > 0 && { datasets }),
-  blocks: [{ id: "b1", type: "query", sql }],
+  // On its own lines, so that a comment at the end of the SQL does not take the closing parenthesis with it.
+  data: { result: { type: "table", query: `SELECT * FROM (\n${sql.trim().replace(/(\s*;)+$/, "")}\n)` } },
+  params: {},
+  blocks: [{ id: "b1", type: "spec", spec: { input: "table", from: "result" } }],
 });
 
 /** Deflate the text and write it as URL-safe Base64, as queria.io/s reads it. */
