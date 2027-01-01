@@ -1,4 +1,5 @@
-import { unbase64 } from "../base64.js";
+export { base64 } from "../base64.js";
+import { base64, unbase64 } from "../base64.js";
 import type { Connector } from "@uwdata/mosaic-core";
 import type { Connection, TableConnection } from "../client.js";
 
@@ -18,13 +19,6 @@ export const queriaConnector = (q: Pick<Connection, "arrow">, { schema }: { sche
 
 /** SQL Mosaic sent and its result, as Base64 of Arrow IPC bytes. Statements that return nothing are not kept. */
 export type Answers = Record<string, string>;
-
-export const base64 = (bytes: Uint8Array): string => {
-  let text = "";
-  // Spread in chunks: one String.fromCharCode call with a large result overflows the stack.
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-};
 
 export const bytesOf = (res: unknown): Uint8Array => {
   if (res instanceof Uint8Array) return res;

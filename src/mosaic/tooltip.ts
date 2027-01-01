@@ -45,7 +45,7 @@ export const linesOf = (tip: Element): TooltipLine[] =>
   });
 
 /** Give the plot its tooltip, once. */
-export const addTooltip = (element: HTMLElement): Tooltip => {
+export const addTooltip = (element: HTMLElement, signal?: AbortSignal): Tooltip => {
   const tips = new Map<string, Tip>();
   let away = false;
   let box: HTMLElement | null = null;
@@ -108,12 +108,12 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
   const follow = (e: PointerEvent): void => {
     mouse = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
   };
-  element.addEventListener("pointermove", follow, true);
-  element.addEventListener("pointerdown", follow, true);
+  element.addEventListener("pointermove", follow, { capture: true, signal });
+  element.addEventListener("pointerdown", follow, { capture: true, signal });
   // Plot keeps its own tip after a press with a mouse, and then follows the pointer no more. A click selects
   // here, so Plot is told of every press as one by a finger, which it leaves alone.
-  element.addEventListener("pointerdown", (e) => Object.defineProperty(e, "pointerType", { configurable: true, value: "touch" }), true);
-  element.addEventListener("pointerdown", (e) => Reflect.deleteProperty(e, "pointerType"));
+  element.addEventListener("pointerdown", (e) => Object.defineProperty(e, "pointerType", { configurable: true, value: "touch" }), { capture: true, signal });
+  element.addEventListener("pointerdown", (e) => Reflect.deleteProperty(e, "pointerType"), { signal });
   const back = (): void => {
     if (away) {
       away = false;
@@ -123,10 +123,10 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
     const tip = shown();
     if (tip) place(tip, true);
   };
-  element.addEventListener("pointermove", back);
-  element.addEventListener("pointerdown", back);
+  element.addEventListener("pointermove", back, { signal });
+  element.addEventListener("pointerdown", back, { signal });
   // The page scrolls under a finger: what it passed over was not asked for.
-  element.addEventListener("pointercancel", tooltip.hide);
+  element.addEventListener("pointercancel", tooltip.hide, { signal });
   const release = (e: Event): void => {
     if (!element.isConnected) {
       document.removeEventListener("pointerdown", release);
@@ -135,8 +135,12 @@ export const addTooltip = (element: HTMLElement): Tooltip => {
       tooltip.hide();
     }
   };
-  document.addEventListener("pointerdown", release);
-  document.addEventListener("keydown", release);
+  document.addEventListener("pointerdown", release, { signal });
+  document.addEventListener("keydown", release, { signal });
+  signal?.addEventListener("abort", () => {
+    tooltip.clear();
+    tooltips.delete(element);
+  }, { once: true });
   tooltips.set(element, tooltip);
   return tooltip;
 };

@@ -195,17 +195,30 @@ const dropWarningMark = (plot: MosaicPlot): void =>
  * Draw the legends of each plot under the element over an empty corner of the figure whenever it draws, without the
  * mark of Plot's warnings.
  */
-export const placePlotLegends = (root: Element): void => {
-  root.querySelectorAll<HTMLElement & { value?: MosaicPlot }>("div.plot").forEach((el) => {
+export const placePlotLegends = (root: Element) => {
+  const restore: (() => void)[] = [];
+  const plots = root.matches("div.plot") ? [root] : root.querySelectorAll("div.plot");
+  plots.forEach((node) => {
+    const el = node as HTMLElement & { value?: MosaicPlot };
     const plot = el.value;
     if (!plot || typeof plot.render !== "function") return;
     Object.assign(el.style, { position: "relative", flexDirection: "column", alignItems: "flex-start" });
-    const render = plot.render.bind(plot);
-    plot.render = async () => {
-      await render();
+    const original = plot.render;
+    let active = true;
+    const render = async () => {
+      await original.call(plot);
+      if (!active) return;
       dropWarningMark(plot);
       dropEmptyLegends(plot);
       placeLegends(plot);
     };
+    plot.render = render;
+    restore.push(() => {
+      active = false;
+      watching.get(plot)?.disconnect();
+      watching.delete(plot);
+      if (plot.render === render) plot.render = original;
+    });
   });
+  return () => restore.forEach((undo) => undo());
 };
