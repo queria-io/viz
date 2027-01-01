@@ -44,3 +44,10 @@ it("keeps the queries of one moment apart where they are recorded", async () => 
   expect((await sent(10, 640, 1, { mark: "dot" })).join()).toContain('"col0"');
   expect(await sent(10, 640, 1, { mark: "dot", consolidate: false })).toEqual(['SELECT "year", "a" FROM "t" AS "source"', 'SELECT "year", "b" FROM "t" AS "source"']);
 });
+
+it("does not install the document width rule on native Mosaic marks", async () => {
+  const { ConnectedMark } = await import("@uwdata/mosaic-plot");
+  const native = ConnectedMark.prototype.query;
+  await sent(100_000, 340, 3);
+  expect(ConnectedMark.prototype.query).toBe(native);
+});

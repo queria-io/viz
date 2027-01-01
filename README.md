@@ -57,6 +57,39 @@ Pass an array to `specBundle` to share a build across documents. The plugin keep
 
 If `featuresOf(doc).fallback` lists unsupported marks or dynamic views, the plugin keeps the general viewer for the whole build. A specialized viewer rejects a new document requiring missing features before replacing the current view. Rebuild when the set of views changes. Keep unrelated Mosaic views in a separate build, as they would use the same Plot exports.
 
+## Rendering a native Mosaic spec
+
+Use `@queria-io/viz/spec` for a trusted [Mosaic specification](https://idl.uw.edu/mosaic/).
+It passes the spec directly to Mosaic, including plot defaults, layouts, inputs and
+selection definitions. A chart with inline rows needs no database.
+
+```ts
+import { renderSpec, type Spec } from "@queria-io/viz/spec"
+
+const spec: Spec = {
+  plotDefaults: { width: 360 },
+  plot: [{ mark: "barY", data: [{ city: "A", n: 7 }, { city: "B", n: 4 }], x: "city", y: "n" }],
+}
+const view = await renderSpec(element, spec)
+await view.settled()
+// Use view.params to access Mosaic params and selections.
+// When removing the chart:
+view.finalize()
+```
+
+For SQL-backed data, pass a Mosaic Connector as `{ connector }`. Each render uses a
+separate Coordinator. You can supply Mosaic's `baseURL`, `preagg` and `consolidate`
+options. If the connector runs SQL through a dedicated `/runtime` instance, use
+the same private schema for table registration, queries and pre-aggregation
+(for example, `preagg: { schema: "q_spec" }`), or set `preagg: { enabled: false }`.
+Only render specs you trust, as data definitions may execute SQL.
+
+Use `renderSpec` from `/viewer` or the main entry to retain the document defaults,
+automatic margins, Queria formats such as `abs-compact`, recording and controls.
+Use `renderDoc` for relations between different column names, document blocks and tabs.
+With `/spec`, use standard `filterBy` on matching fields and set margins explicitly
+for long tick labels. The two renderers can coexist on one page.
+
 ## Running viewer SQL locally
 
 Use the optional `@queria-io/viz/runtime` entry to run SQL over inline values or Arrow IPC tables. It does not fetch datasets. The runtime runs a subset of SQL with Squirreling, including filters, grouped aggregates and joins. Check the queries you use before switching connections.

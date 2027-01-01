@@ -32,6 +32,10 @@
       "types": "./dist/runtime.d.ts",
       "default": "./dist/runtime.js"
     },
+    "./spec": {
+      "types": "./dist/spec.d.ts",
+      "default": "./dist/spec.js"
+    },
     "./viewer": {
       "types": "./dist/viewer.d.ts",
       "default": "./dist/viewer.js"

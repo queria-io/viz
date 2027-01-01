@@ -29,9 +29,9 @@ it("keeps the general viewer for unsupported marks and dynamic views", () => {
     expect(featuresOf([bar, unknown]).fallback.length).toBeGreaterThan(0);
 });
 
-async function compile(source?: Record<string, unknown>) {
+async function compile(source?: Record<string, unknown>, entry = "viewer") {
   const result = await build({
-    entryPoints: ["src/viewer.ts"],
+    entryPoints: [`src/${entry}.ts`],
     plugins: source ? [specBundle(source)] : [],
     write: false,
     bundle: true,
@@ -84,3 +84,14 @@ it("leaves Plot exports used by the host application alone", async () => {
   });
   expect(result.outputFiles[0].text).toContain("hexgrid");
 });
+
+it("draws native specs without bundling the dashboard or its data readers", async () => {
+  const full = await compile(undefined, "spec");
+  const slim = await compile(bar, "spec");
+  expect(slim.bytes).toBeLessThan(full.bytes);
+  for (const { files } of [full, slim]) {
+    const modules = files.join("\n").replaceAll("\\", "/");
+    expect(modules).toContain("mosaic-spec");
+    expect(modules).not.toMatch(/src\/mosaic\/(doc|render|controls|relations|connector|table|theme|lines)\.|duckdb-wasm|@queria-io\/fdl|maplibre-gl|squirreling/);
+  }
+}, 30000);
