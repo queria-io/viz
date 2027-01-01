@@ -130,17 +130,6 @@ it("draws the grid layout in one column, in reading order, in a narrow element",
   expect(await drawnAt(1000)).toEqual({ ids: "cba", row: "5 / span 4", height: "208" });
 });
 
-it("draws a log scale on a Japanese page", async () => {
-  const el = document.createElement("div");
-  const spec = { plot: [{ mark: "dot", data: [{ a: 1, b: 1 }, { a: 5000, b: 2 }], x: "a", y: "b" }], xScale: "log" };
-  const onError = vi.fn();
-  const view = await renderDoc(el, { blocks: [{ type: "spec", id: "p", spec }] }, { locale: "ja", onError });
-  await view.settled();
-  expect(onError).not.toHaveBeenCalled();
-  expect([...el.querySelectorAll('[aria-label="x-axis tick label"] text')].map((t) => t.textContent)).toContain("1,000");
-  view.finalize();
-});
-
 it("runs and records an Arrow-only source without reusing stale versioned answers", async () => {
   const el = document.createElement("div");
   const arrow = vi.fn(async () => tableToIPC(tableFromArrays({ value: [42] }), { format: "stream" })!);
@@ -165,4 +154,15 @@ it("runs and records an Arrow-only source without reusing stale versioned answer
   } finally {
     view.finalize();
   }
+});
+
+it("draws a log scale on a Japanese page", async () => {
+  const el = document.createElement("div");
+  const spec = { plot: [{ mark: "dot", data: [{ a: 1, b: 1 }, { a: 5000, b: 2 }], x: "a", y: "b" }], xScale: "log" };
+  const onError = vi.fn();
+  const view = await renderDoc(el, { blocks: [{ type: "spec", id: "p", spec }] }, { locale: "ja", onError });
+  await view.settled();
+  expect(onError).not.toHaveBeenCalled();
+  expect([...el.querySelectorAll('[aria-label="x-axis tick label"] text')].map((t) => t.textContent)).toContain("1,000");
+  view.finalize();
 });
