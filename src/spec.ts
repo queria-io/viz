@@ -42,9 +42,14 @@ function checkFormats(node: object) {
 /** Render a trusted Mosaic specification without a dashboard, theme or input overrides. */
 export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [], connector, baseURL, preagg, consolidate }: RenderSpecOptions = {}) {
   checkFeatures(source);
-  const { spec, mount } = extensions.length ? compose(source, extensions, el) : { spec: source };
+  const links = extensions.filter(e => e.kind === "relations");
+  if (links.length > 1) throw Error("Pass all relations in one relations() extension");
+  const plan = links[0]?.prepare(source);
+  const input = plan?.spec ?? source;
+  const { spec, mount } = extensions.length ? compose(input, extensions, el) : { spec: input };
   checkFormats(spec);
   const ast = parseSpec(spec);
+  const lifecycle = new AbortController();
   const coordinator = new Coordinator(connector ?? offline, { logger: null, preagg, consolidate });
   try {
     const table = extensions.find((e) => e.kind === "table");
@@ -56,13 +61,17 @@ export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [
       } : {},
     });
     const { element, params } = await astToDOM(ast, { api, baseURL });
+    plan?.connect(params, lifecycle.signal);
     const restore = mount?.(element);
     const stop = keepLinks(element);
     el.replaceChildren(element);
     return {
       params,
+      declared: source.params ?? {},
+      signal: lifecycle.signal,
       settled: () => settle(coordinator),
       finalize() {
+        lifecycle.abort();
         stop();
         restore?.();
         coordinator.clear();
@@ -70,6 +79,7 @@ export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [
       },
     };
   } catch (error) {
+    lifecycle.abort();
     coordinator.clear();
     throw error;
   }

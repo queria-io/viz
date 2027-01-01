@@ -29,7 +29,7 @@ export const valueRows = (value: SelectionValue): unknown[][] => {
  * Put the values into the Selections made from the spec. A single Selection replaces the value with the first clause a
  * view sets; the others keep the clause of every source, so the value is taken out once another source updates them.
  */
-export const setValues = (active: ReadonlyMap<string, Param<unknown> | Selection>, values: Readonly<Record<string, SelectionValue>>): void => {
+export const setValues = (active: ReadonlyMap<string, Param<unknown> | Selection>, values: Readonly<Record<string, SelectionValue>>, signal?: AbortSignal): void => {
   Object.entries(values).forEach(([name, value]) => {
     const selection = active.get(name);
     if (!selection || !isSelection(selection)) return;
@@ -40,9 +40,14 @@ export const setValues = (active: ReadonlyMap<string, Param<unknown> | Selection
     // The value event carries the selected value, which can be undefined on reset.
     const drop = (): void => {
       if (selection.active?.source === source) return;
-      selection.removeEventListener("value", drop);
+      remove();
       if (selection.clauses.includes(initial)) selection.update({ ...initial, value: null, predicate: null });
     };
+    const remove = () => {
+      selection.removeEventListener("value", drop);
+      signal?.removeEventListener("abort", remove);
+    };
     selection.addEventListener("value", drop);
+    signal?.addEventListener("abort", remove, { once: true });
   });
 };
