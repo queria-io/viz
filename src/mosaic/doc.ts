@@ -362,16 +362,6 @@ export const hasMap = (s: unknown): boolean => {
     [spec.hconcat, spec.vconcat].some((children) => Array.isArray(children) && children.some(hasMap));
 };
 
-// Replay may run against an Arrow-only engine. Its SQL subset lacks the
-// nested casts used by Mosaic to bucket brush values for pre-aggregation.
-export function usesBrush(node: unknown): boolean {
-  if (!node || typeof node !== "object") return false;
-  const spec = node as Spec;
-  return spec.input === "range" ||
-    (Array.isArray(spec.plot) && spec.plot.some(entry => /^interval(X|Y|XY)?$/.test(entry?.select))) ||
-    [spec.hconcat, spec.vconcat].some(children => Array.isArray(children) && children.some(usesBrush));
-}
-
 // A loader is shared, but each map needs its own element, even within a concatenated view.
 const mapRenderer = async ({ loadMap, onError }: RenderDocOptions) => {
   if (!loadMap) return;
@@ -525,7 +515,6 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
     // Records made before queries were kept apart have merged ones.
     consolidate: replay && options.recorded ? hasMerged(options.recorded.answers) : !options.record,
     restored: !!tables,
-    preaggregate: !tables || !read.some(usesBrush),
     canQuery: replay ? (sql) => replay.has(sql) : undefined,
     // Recorded answers are of the first view: once computed data change, the queries go to DuckDB.
     onCompute: () => {

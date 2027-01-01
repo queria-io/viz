@@ -16,6 +16,34 @@ type Edit = [start: number, end: number, text: string];
 
 // Protect SQL literals, comments and quoted identifiers from dialect rewrites.
 const quoted = /'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\n]*|\/\*[\s\S]*?\*\//g;
+
+// Mosaic bins a continuous brush with (floor((scale)::DOUBLE * ...))::INTEGER.
+// Match the operand on the masked SQL so nested casts and quoted parentheses
+// do not change the boundaries of the outer expression.
+function expressionCasts(sql: string) {
+  if (!sql.includes("::")) return sql;
+  const opens: number[] = [];
+  const edits: Edit[] = [];
+  const tokens = /(?:\b\w+)?\(|\)(?:\s*::\s*(DOUBLE|INT|VARCHAR|BIGINT|FLOAT|INTEGER)\b)?/gi;
+  for (const match of sql.matchAll(tokens)) {
+    if (match[0].endsWith("(")) {
+      opens.push(match.index);
+    } else {
+      const start = opens.pop();
+      if (start !== undefined && match[1]) {
+        edits.push([start, start, "CAST("], [match.index + 1, match.index + match[0].length, " AS " + match[1] + ")"]);
+      }
+    }
+  }
+  return applyEdits(sql, edits);
+}
+
+function applyEdits(sql: string, edits: Edit[]) {
+  for (const [start, end, text] of edits.sort((a, b) => b[0] - a[0]))
+    sql = sql.slice(0, start) + text + sql.slice(end);
+  return sql;
+}
+
 function casts(query: string) {
   const fragments: string[] = [];
   if (/@\d+@/.test(query.replace(quoted, ""))) throw Error("Unsupported token");
@@ -23,9 +51,9 @@ function casts(query: string) {
     fragments.push(s);
     return "@" + (fragments.length - 1) + "@";
   });
-  const cast = masked
-    .replace(/(row_number\(\)\s+over\s*\([^()]+\))::int\b/gi, "CAST($1 AS INT)")
-    .replace(/((?:\b[\w]+)?\([^()]*\))::(varchar|int|double|bigint)\b/gi, "CAST($1 AS $2)")
+  const cast = expressionCasts(
+    masked.replace(/(row_number\(\)\s+over\s*\([^()]+\))::int\b/gi, "CAST($1 AS INT)"),
+  )
     .replace(/[\p{L}_$][\p{L}\p{N}_$]*/gu, (name) => (/[^\x00-\x7F]/.test(name) ? '"' + name + '"' : name))
     .replace(
       /(?<![\w$.])((?:@\d+@|"[^"]+"|[\w$]+)(?:\.(?:@\d+@|"[^"]+"|[\w$]+))*)\s*::\s*(DOUBLE|INT|VARCHAR|BIGINT|FLOAT|INTEGER)\b/gi,
@@ -208,11 +236,8 @@ function translate(sql: string, base: Tables, schema: string) {
     ]);
     i = j - 1;
   }
-  let query = original;
   tupleFilters(t, edits);
-  for (const [start, end, text] of edits.sort((a, b) => b[0] - a[0]))
-    query = query.slice(0, start) + text + query.slice(end);
-  return { query: orderedPartition(query), tables };
+  return { query: orderedPartition(applyEdits(original, edits)), tables };
 }
 
 export function describeQuery(sql: string, tables: Tables, schema: string) {

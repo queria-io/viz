@@ -82,6 +82,9 @@ separate Coordinator. You can supply Mosaic's `baseURL`, `preagg` and `consolida
 options. If the connector runs SQL through a dedicated `/runtime` instance, use
 the same private schema for table registration, queries and pre-aggregation
 (for example, `preagg: { schema: "q_spec" }`), or set `preagg: { enabled: false }`.
+The runtime supports Mosaic's nested casts for numeric brush bins on one or
+two axes. Bins group values at pixel resolution. If an endpoint must distinguish
+two values within a pixel, disable pre-aggregation to filter on the data values.
 Only render specs you trust, as data definitions may execute SQL.
 
 Pick individual extensions for the same spec. With a tree-shaking bundler, unused
