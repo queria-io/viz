@@ -2,6 +2,8 @@
 import { Table, tableFromArrays, tableToIPC } from "@uwdata/flechette";
 import type { Connector } from "@uwdata/mosaic-core";
 import { afterEach, expect, it, vi } from "vitest";
+import { renderSpec as native } from "../spec.js";
+import { renderSpec as viewer } from "../viewer.js";
 import * as renderer from "./plot-api.js";
 import { startDoc } from "./render.js";
 
@@ -51,3 +53,20 @@ it("does not install the document width rule on native Mosaic marks", async () =
   await sent(100_000, 340, 3);
   expect(ConnectedMark.prototype.query).toBe(native);
 });
+
+for (const [name, render] of [["spec", native], ["viewer", viewer]] as const) {
+  it.each(["lineY", "lineX"] as const)(`renders inline %s rows through /${name} without ordering a null SQL query`, async mark => {
+    const el = document.createElement("div");
+    const data = [{ month: 1, n: 10 }, { month: 2, n: 20 }, { month: 3, n: 15 }];
+    const query = vi.fn(async (): Promise<never> => { throw Error("Unexpected query"); });
+    const view = await render(el, { plot: [{ mark, data, x: "month", y: "n" }] }, { connector: { query } });
+    try {
+      await view.settled();
+      const path = el.querySelector('g[aria-label="line"] path')?.getAttribute("d");
+      expect(path?.match(/[ML]/g)).toHaveLength(data.length);
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      view.finalize();
+    }
+  });
+}

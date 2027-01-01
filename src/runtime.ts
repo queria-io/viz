@@ -6,6 +6,7 @@ import { recordedTable } from "./runtime-table.js";
 export type ViewerConnection = Pick<Connection, "arrow" | "sources"> & {
   /** Accept Arrow IPC bytes or their standard Base64 representation. */
   loadTable(name: string, ipc: Uint8Array | string, options: { schema: string }): Promise<void>;
+  releaseSchema(schema: string): Promise<void>;
   dispose(): void;
 };
 export type ViewerOptions = {
@@ -29,6 +30,7 @@ export function viewerConnection({ sources = [], signal }: ViewerOptions = {}): 
   signal?.addEventListener("abort", dispose, { once: true });
   return {
     arrow: connection.arrow,
+    releaseSchema: connection.releaseSchema,
     sources: connection.sources,
     async loadTable(name, ipc, { schema }) {
       connection.load(name, recordedTable(ipc), schema);

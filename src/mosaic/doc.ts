@@ -1,4 +1,5 @@
 // Documents of version 3: Mosaic's data and params shared by blocks laid out in reading order or on a grid.
+import { loadArrays, privateSchema, splitArrays } from "./arrays.js";
 import { controls, type DocControls } from "./controls.js";
 import { checkFeatures } from "./features.js";
 import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
@@ -345,8 +346,6 @@ const layout = (el: HTMLElement, doc: Doc, { tone, paper, control }: Theme, narr
   return { frames, selected };
 };
 
-let replayId = 0;
-
 /** The connector of a document drawn without a connection: SQL it still sends, such as a search box's, fails with a clear message. */
 const noConnector = {
   query: async ({ type, sql }: { type: string; sql: string }) => {
@@ -466,13 +465,29 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
       line.follow(new Map([...a.params].filter(([name]) => followed.has(name))));
     });
   };
-  const data = doc.data ?? {};
-  const names = Object.keys(data).filter((name) => data[name].type === "table");
+  const { arrays, definitions: data } = splitArrays(doc.data ?? {});
+  const names = Object.keys(data).filter((name) => data[name].type === "table").concat([...arrays.keys()]);
   const tables = options.recorded?.tables;
   if (tables && (names.length !== Object.keys(tables).length || names.some((name) => !Object.hasOwn(tables, name))))
     throw Error("Recorded tables do not match the document");
   // Replays of different snapshots can coexist on the same page without sharing mutable tables.
-  const schema = tables ? `q_replay_${++replayId}` : `q_${hashOf(JSON.stringify([usedData(data, [...read, ...through.flatMap((t) => t.reads.map((from) => ({ from })))]), source.params ?? {}]))}`;
+  const schema = tables || arrays.size ? privateSchema() : `q_${hashOf(JSON.stringify([usedData(data, [...read, ...through.flatMap((t) => t.reads.map((from) => ({ from })))]), source.params ?? {}]))}`;
+  let loaded = false;
+  const releaseArrays = () => {
+    if (loaded) void options.connection?.releaseSchema?.(schema).catch(console.error);
+    loaded = false;
+  };
+  if (arrays.size && !tables) {
+    try {
+      if (options.connector) throw Error("Use connection for named arrays in the viewer");
+      loaded = true;
+      await loadArrays(arrays, options.connection, schema);
+    } catch (error) {
+      releaseArrays();
+      if (root?.parentNode === el) root.remove();
+      throw error;
+    }
+  }
   const live = options.connector ?? (options.connection ? queriaConnector(options.connection, { schema }) : undefined);
   const versions = async () => versionsOf((await options.connection?.sources()) ?? []);
   const fresh = !tables && options.recorded && options.connection ? sameVersions(options.recorded.versions, await versions()) : true;
@@ -537,6 +552,7 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
       metadata?.stop();
       drawn.finalize();
       restored?.release();
+      releaseArrays();
       if (root?.parentNode === el) root.remove();
       throw error;
     }
@@ -572,6 +588,7 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
       metadata?.stop();
       drawn.finalize();
       restored?.release();
+      releaseArrays();
       // Another document may have been drawn into the element since: leave it there.
       if (root !== null && root.parentNode === el) el.replaceChildren();
     },

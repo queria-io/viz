@@ -1,4 +1,8 @@
-import { Coordinator, type Connector } from "@uwdata/mosaic-core";
+import type { TableConnection } from "./client.js";
+import { loadArrays, privateSchema, splitArrays } from "./mosaic/arrays.js";
+import { queriaConnector } from "./mosaic/connection.js";
+import { InlineCoordinator } from "./mosaic/inline.js";
+import type { Coordinator, Connector } from "@uwdata/mosaic-core";
 import { astToDOM, parseSpec, type Spec } from "@uwdata/mosaic-spec";
 import { createAPIContext } from "@uwdata/vgplot";
 import { compose, type SpecExtension } from "./mosaic/extensions.js";
@@ -15,6 +19,8 @@ export type RenderSpecOptions = Pick<CoordinatorOptions, "preagg" | "consolidate
   extensions?: readonly SpecExtension[];
   /** Omit for inline rows. Never fall back to Mosaic's default REST server. */
   connector?: Connector;
+  /** Alternative to connector. Named row arrays require loadTable. */
+  connection?: Pick<TableConnection, "arrow"> & Partial<TableConnection>;
   /** Base URL for relative data files in this spec. */
   baseURL?: string;
 };
@@ -40,7 +46,8 @@ function checkFormats(node: object) {
 }
 
 /** Render a trusted Mosaic specification without a dashboard, theme or input overrides. */
-export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [], connector, baseURL, preagg, consolidate }: RenderSpecOptions = {}) {
+export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [], connector, connection, baseURL, preagg, consolidate }: RenderSpecOptions = {}) {
+  if (connection && connector) throw Error("Pass either connection or connector, not both");
   checkFeatures(source);
   const links = extensions.filter(e => e.kind === "relations");
   if (links.length > 1) throw Error("Pass all relations in one relations() extension");
@@ -48,10 +55,24 @@ export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [
   const input = plan?.spec ?? source;
   const { spec, mount } = extensions.length ? compose(input, extensions, el) : { spec: input };
   checkFormats(spec);
-  const ast = parseSpec(spec);
+  const { arrays, definitions } = splitArrays(spec.data ?? {});
+  if (arrays.size && !connector && !connection) throw Error("Named arrays require a connection or Mosaic connector");
+  const load = arrays.size > 0 && !!connection;
+  const ast = parseSpec(load ? { ...spec, data: definitions } : spec);
   const lifecycle = new AbortController();
-  const coordinator = new Coordinator(connector ?? offline, { logger: null, preagg, consolidate });
+  if (connection && preagg?.schema === "") throw Error("Expected a non-empty schema name");
+  const owned = connection && preagg?.schema == null;
+  const schema = owned ? privateSchema() : preagg?.schema;
+  const db = connection ? queriaConnector(connection, { schema }) : connector ?? offline;
+  const coordinator = new InlineCoordinator(db, { logger: null, preagg: { ...preagg, schema }, consolidate });
+  const release = () => {
+    if (lifecycle.signal.aborted) return;
+    lifecycle.abort();
+    coordinator.clear();
+    if (owned && schema) void connection.releaseSchema?.(schema).catch(console.error);
+  };
   try {
+    if (load && schema) await loadArrays(arrays, connection, schema);
     const table = extensions.find((e) => e.kind === "table");
     const api = createAPIContext({
       coordinator,
@@ -72,16 +93,14 @@ export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [
       signal: lifecycle.signal,
       settled: () => settle(coordinator),
       finalize() {
-        lifecycle.abort();
+        release();
         stop();
         restore?.();
-        coordinator.clear();
         if (element.parentNode === el) element.remove();
       },
     };
   } catch (error) {
-    lifecycle.abort();
-    coordinator.clear();
+    release();
     throw error;
   }
 }

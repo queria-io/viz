@@ -77,11 +77,12 @@ await view.settled()
 view.finalize()
 ```
 
-For SQL-backed data, pass a Mosaic Connector as `{ connector }`. Each render uses a
-separate Coordinator. You can supply Mosaic's `baseURL`, `preagg` and `consolidate`
-options. If the connector runs SQL through a dedicated `/runtime` instance, use
-the same private schema for table registration, queries and pre-aggregation
-(for example, `preagg: { schema: "q_spec" }`), or set `preagg: { enabled: false }`.
+Give `renderSpec` either a viz `connection` or a Mosaic `connector`. A connection
+runs queries via `arrow` and loads named arrays via `loadTable`. The default
+schema belongs to the view and is released on `view.finalize()` if the connection
+supports it. Set `preagg: { schema: "q_spec" }` to manage your own schema instead.
+A custom connector handles Mosaic data definitions itself. Each render uses a
+separate Coordinator. Mosaic's `baseURL`, `preagg` and `consolidate` options are supported.
 The runtime supports Mosaic's nested casts for numeric brush bins on one or
 two axes. Bins group values at pixel resolution. If an endpoint must distinguish
 two values within a pixel, disable pre-aggregation to filter on the data values.
@@ -122,13 +123,22 @@ recording and controls. Use `renderDoc` for document blocks, selection chips and
 
 ## Linking plots and saving state without a document
 
-The Mosaic connector in this example provides a `regions` table with one row per region and a `population` table with one row per region and year. Click a bar or call `select` to filter population by region. The relation maps `population.pref` to `regions.code`.
+Use two named arrays with `viewerConnection()`. Click a bar to filter the population chart. The relation maps `population.pref` to `regions.code`. Values are illustrative.
 
 ```ts
 import { renderSpec } from "@queria-io/viz/spec"
+import { viewerConnection } from "@queria-io/viz/runtime"
 import { relations, selections, state } from "@queria-io/viz/interactions"
 
+const connection = viewerConnection()
 const view = await renderSpec(el, {
+  data: {
+    regions: [{ code: "13", price: 80 }, { code: "27", price: 55 }],
+    population: [
+      { pref: "13", year: "2024", people: 140 }, { pref: "13", year: "2025", people: 142 },
+      { pref: "27", year: "2024", people: 88 }, { pref: "27", year: "2025", people: 87 }
+    ]
+  },
   params: { region: { select: "single" } },
   vconcat: [
     { plot: [
@@ -141,11 +151,12 @@ const view = await renderSpec(el, {
     ] }
   ]
 }, {
-  connector,
+  connection,
   extensions: [relations([
     { from: "population", to: "regions", on: { pref: "code" } }
   ])]
 })
+await view.settled()
 
 const input = selections(view)
 const session = state(view)
@@ -155,6 +166,8 @@ const saved = JSON.stringify(session.snapshot())
 await input.clear("region")
 await session.restore(JSON.parse(saved))
 ```
+
+Name each array with ASCII letters, digits or underscores. Supply at least one record. Keep each column to one type (strings, finite numbers within the safe integer range, booleans or valid `Date` objects). Missing values become null. Empty arrays and mixed types raise errors. Await `view.settled()` to catch unhandled mark query failures. Call `view.finalize()` when removing a chart, then `connection.dispose()` once no views use the connection.
 
 Use native `filterBy` alone for matching fields. To link different keys, provide all relationships in one `relations` call. If no mark sets the selection, pass its origin as the second argument, for example `relations(links, { region: "regions" })`.
 
