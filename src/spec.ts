@@ -67,6 +67,7 @@ export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [
     el.replaceChildren(element);
     return {
       params,
+      element,
       declared: source.params ?? {},
       signal: lifecycle.signal,
       settled: () => settle(coordinator),

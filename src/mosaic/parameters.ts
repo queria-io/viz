@@ -1,3 +1,4 @@
+import { prepareClauses, resetSelection, saveClauses } from "./clauses.js";
 import { isSelection, type Param, type Selection } from "@uwdata/mosaic-core";
 import { includedBy } from "./include.js";
 import { setValues, valueRows } from "./selection-value.js";
@@ -42,7 +43,7 @@ type Active = ReadonlyMap<string, Param<unknown> | Selection>;
 type Wait = () => Promise<void>;
 export type ParameterState = { params: Record<string, unknown> };
 
-export function bindParams(declared: Readonly<Record<string, unknown>>, active: Active, ready: Wait, settled: Wait, signal: AbortSignal) {
+export function bindParams(declared: Readonly<Record<string, unknown>>, active: Active, ready: Wait, settled: Wait, signal: AbortSignal, root: Element) {
   // Only named inputs, never synthetic filters or downstream combinations.
   const entries = Object.entries(declared).filter(([, p]) => !includedBy(p).length);
   function check() {
@@ -61,14 +62,14 @@ export function bindParams(declared: Readonly<Record<string, unknown>>, active: 
       const points = value === undefined ? undefined : structuredClone(pointsOf(name, value));
       return () => {
         // A single selection already replaces the previous source in one update.
-        if (p.clauses.length && (!points || !p.single)) p.reset();
+        if (!points || !p.single) resetSelection(root, p);
         if (points) setValues(active, { [name]: points }, signal);
       };
     }
     if (selection || !scalar(value)) throw Error(`Expected a scalar parameter for "${name}"`);
     return () => p.update(value);
   }
-  return { declared, active, entries, ready, settled, change, check, signal };
+  return { declared, active, entries, ready, settled, change, check, signal, root };
 }
 
 type Binding = ReturnType<typeof bindParams>;
@@ -134,7 +135,7 @@ export function selectionControls(binding: Binding): SelectionControls {
 }
 
 export function stateControls(binding: Binding) {
-  const { declared, entries, active, ready, settled, change, check } = binding;
+  const { declared, entries, active, ready, settled, change, check, root } = binding;
   return {
     snapshot() {
       check();
@@ -143,10 +144,12 @@ export function stateControls(binding: Binding) {
         const p = active.get(name);
         if (!p) continue;
         if (isSelection(p)) {
-          const value = readPoints(name, p);
+          const clauses = p.clauses.filter(c => c.predicate != null);
           const initial = { ...(object(def) ? def : {}) };
           delete initial.value;
-          if (value) initial.value = value;
+          delete initial.clauses;
+          if (clauses.length === 1 && clauses[0].meta?.type === "point") initial.value = readPoints(name, p);
+          else if (clauses.length) initial.clauses = saveClauses(root, p, clauses);
           params[name] = initial;
         } else {
           if (!scalar(p.value)) throw Error(`Cannot snapshot non-scalar parameter "${name}"`);
@@ -159,6 +162,10 @@ export function stateControls(binding: Binding) {
       await ready();
       check();
       const params = saved.params ?? {};
+      if (Object.values(params).some(p => object(p) && "clauses" in p)) {
+        await settled();
+        check();
+      }
       // Validate the whole change before replacing any current selections.
       const changes = entries.map(([name, def]) => {
         if (!Object.hasOwn(params, name)) throw Error(`Missing parameter "${name}"`);
@@ -166,6 +173,11 @@ export function stateControls(binding: Binding) {
         const selection = object(def) && "select" in def && def.select !== "value";
         if (selection && (!object(input) || input.select !== def.select))
           throw Error(`Incompatible selection "${name}"`);
+        if (selection && object(input) && "clauses" in input) {
+          const p = active.get(name);
+          if (!p || !isSelection(p) || "value" in input) throw Error(`Invalid clauses for "${name}"`);
+          return prepareClauses(root, p, input.clauses);
+        }
         return change(name, selection, object(input) ? input.value : input);
       });
       changes.forEach(apply => apply());

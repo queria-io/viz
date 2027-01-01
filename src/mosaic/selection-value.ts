@@ -13,7 +13,11 @@ const isValued = (p: unknown): p is { select: string; value: SelectionValue } =>
 export const splitValues = (params: Readonly<Record<string, unknown>>): { params: Record<string, unknown>; values: Record<string, SelectionValue> } => {
   const values = Object.fromEntries(Object.entries(params).flatMap(([name, p]) => (isValued(p) ? [[name, p.value]] : [])));
   const rest = Object.fromEntries(
-    Object.entries(params).map(([name, p]) => [name, isValued(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== "value")) : p]),
+    Object.entries(params).map(([name, p]) => {
+      if (!p || typeof p !== "object" || !("select" in p)) return [name, p];
+      // Multiple clauses need the rendered interactors and are restored by renderDoc.
+      return [name, Object.fromEntries(Object.entries(p).filter(([k]) => k !== "clauses" && !(k === "value" && isValued(p))))];
+    }),
   );
   return { params: rest, values };
 };

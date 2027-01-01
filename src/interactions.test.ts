@@ -42,7 +42,12 @@ it("round trips points, scalar params and clicks without a document or connector
     expect(current.snapshot().params.city).toEqual({ select: "single", value: { code: ["13"] } });
     expect(both.clauses.filter(c => c.predicate)).toHaveLength(1);
     city.update(clauseInterval("amount", [1, 3], { source: {} }));
-    expect(() => current.snapshot()).toThrow(/point clause/);
+    await other.settled();
+    const interval = JSON.parse(JSON.stringify(current.snapshot()));
+    await selections(other).clear();
+    await current.restore(interval);
+    expect(current.snapshot()).toEqual(interval);
+    expect(city.value).toEqual([1, 3]);
   } finally {
     other.finalize();
   }
