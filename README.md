@@ -327,3 +327,61 @@ Where the page cannot run SQL, or cannot reach any of these hosts, `renderDoc(el
 ## License
 
 MIT
+
+## Copy a dashboard or host it in an iframe
+
+Use `@queria-io/viz/embed` for a trusted, public dashboard with inline rows or recorded tables.
+The output contains the document (including SQL) and **all rows in its tables**, even those hidden by a filter.
+Review the data, credits, redistribution rights and document content before sharing. Never include secrets.
+Only use recordings of the same document and dataset versions. The caller checks versions.
+
+Bundle the embed entry as browser ESM once, for example from this repository after `pnpm build`:
+
+```sh
+pnpm exec esbuild dist/embed.js --bundle --platform=browser --format=esm --minify --outfile=embed.js
+```
+
+Host that file at the module URL below. Allow cross-origin module requests from sites using the JavaScript.
+For a live connection, render with `record: true` and get the tables with `await view.recorded()`.
+When replaying a record, pass that original record. Omit it for inline rows.
+
+```js
+import { exportDashboard } from "@queria-io/viz/embed"
+
+const options = {
+  recorded,
+  moduleUrl: "https://charts.example/embed.js",
+  frameUrl: "https://charts.example/chart.html",
+  parentOrigin: "https://app.example",
+}
+copyButton.onclick = () => navigator.clipboard.writeText(exportDashboard(view, options).javascript)
+```
+
+The [button example](example/export.ts) also downloads HTML and copies the iframe tag.
+Clipboard access requires a secure context and user interaction. Each export calls `view.snapshot()`.
+Wait for the view to settle before enabling export.
+
+- Use the JavaScript as a module on a page with `<main id="dashboard"></main>`. It exports `view`. Call `view.finalize()` when removing it.
+- Serve the returned `html` at `frameUrl` and paste the returned `iframe` in the other site. The tag references that file. To change the initial state, replace the hosted HTML or use a new URL. Export never uploads anything.
+- The HTML runs an inline module. Configure the hosting site's script policy accordingly and allow framing by the parent site.
+- The optional exact `parentOrigin` enables control by the direct parent only. It does not restrict reading the hosted HTML. Use a trusted, dedicated origin for each site.
+
+### Control the embedded view
+
+```js
+import { connectDashboard } from "@queria-io/viz/embed"
+
+const client = await connectDashboard(document.querySelector("iframe"))
+const stop = client.subscribe(name => console.log(name))
+await client.select("region", { code: "27" })
+const saved = JSON.stringify(await client.snapshot())
+await client.clear()
+await client.restore(JSON.parse(saved))
+stop()
+client.close()
+```
+
+Connect one client per frame, reconnect after navigation and close it when done. The default timeout is 10 seconds per connection or request. Pass `{ timeout: 5000 }` for five seconds.
+The client also exposes `setParam` for scalar values. Restore applies the named parameters of the same document.
+The viewer recomputes selections with the local runtime. Its SQL limits and the snapshot limits apply.
+Maps, custom compute functions and incomplete table recordings cannot be exported.
