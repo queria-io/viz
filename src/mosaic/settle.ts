@@ -5,7 +5,8 @@ const frame = (): Promise<void> =>
 
 // A query result can trigger another query (for example, after reading a domain).
 export async function settle(coordinator: Coordinator, work?: Set<Promise<unknown>>, running?: () => Promise<void>) {
-  for (let round = 0; round < 10; round++) {
+  const maxRounds = 10;
+  for (let round = 0; round < maxRounds; round++) {
     const clients = [...coordinator.clients];
     const pending = clients.map((client) => client.pending);
     const results = await Promise.all([...pending, ...(work ?? []), running?.()]);
@@ -15,6 +16,9 @@ export async function settle(coordinator: Coordinator, work?: Set<Promise<unknow
       result instanceof Error && clients[i]?.pending === pending[i] &&
       clients[i]?.queryError === MosaicClient.prototype.queryError);
     if (failure) throw failure;
+    // A changed request already requires another round. Keep the two paint
+    // frames for a stable result and for the final bounded attempt.
+    if (round + 1 < maxRounds && clients.some((client, i) => client.pending !== pending[i])) continue;
     await frame();
     await frame();
     if ([...coordinator.clients].every((client, i) => client.pending === pending[i]) && !work?.size) return;
