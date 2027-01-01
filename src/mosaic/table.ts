@@ -4,7 +4,8 @@ import { clausePoints, jsType, type Coordinator, type MosaicClient } from "@uwda
 import { Table } from "@uwdata/mosaic-inputs";
 import { Query } from "@uwdata/mosaic-sql";
 import { bool, dateDay, float64, tableFromArrays, tableToIPC, timestamp, utf8, type DataType } from "@uwdata/flechette";
-import { base64, type Answers } from "./connector.js";
+import { base64 } from "../base64.js";
+import type { Answers } from "./connector.js";
 import { wkbToWkt } from "./wkb.js";
 
 // The last word of a column name that holds codes, IDs or dates written as integers (13101, 202401).

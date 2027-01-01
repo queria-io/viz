@@ -42,12 +42,19 @@ function checkFormats(node: object) {
 /** Render a trusted Mosaic specification without a dashboard, theme or input overrides. */
 export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [], connector, baseURL, preagg, consolidate }: RenderSpecOptions = {}) {
   checkFeatures(source);
-  const { spec, mount } = extensions.length ? compose(source, extensions) : { spec: source };
+  const { spec, mount } = extensions.length ? compose(source, extensions, el) : { spec: source };
   checkFormats(spec);
   const ast = parseSpec(spec);
   const coordinator = new Coordinator(connector ?? offline, { logger: null, preagg, consolidate });
   try {
-    const api = createAPIContext({ coordinator });
+    const table = extensions.find((e) => e.kind === "table");
+    const api = createAPIContext({
+      coordinator,
+      extensions: table ? {
+        table: (options: Parameters<typeof table.create>[1]) =>
+          table.create(coordinator, options, el.closest("[lang]")?.getAttribute("lang") || undefined),
+      } : {},
+    });
     const { element, params } = await astToDOM(ast, { api, baseURL });
     const restore = mount?.(element);
     const stop = keepLinks(element);

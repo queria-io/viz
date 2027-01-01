@@ -8,3 +8,10 @@ export function unbase64(text: string): Uint8Array {
   for (let i = 0; i < binary.length; ++i) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
+
+export const base64 = (bytes: Uint8Array): string => {
+  let text = "";
+  // Spread in chunks: one String.fromCharCode call with a large result overflows the stack.
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+};

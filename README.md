@@ -124,6 +124,15 @@ chart.finalize()
 - `labels()` writes values on a single bar series or at line ends when there is room.
 - `theme(setting?, { tone, font })` sets the palette, grid and typography.
 
+Additional extensions can be selected individually from the same import.
+
+- `fitWidth()` uses the container width at render time for a single plot without an explicit width.
+- `axes(locale?)` reserves space for axis labels, hides redundant column names and localizes Japanese date ticks. With `axes()` the host language also supplies the fallback locale for `numberFormats()`.
+- `legends()` adds color legends and fits them into free space when possible. Like the viewer this hides Plot warning badges. Inspect console warnings during development.
+- `markOrder()` orders line points and stacked series unless the mark specifies an order.
+- `tooltips()` provides formatted hover values. `highlightLabels()` adjusts text contrast on dimmed bars when a Mosaic highlight changes.
+- `table()` formats Mosaic table cells using the host language.
+
 Order is immaterial. The first instance of each extension wins. These options
 only change the presentation. Use Mosaic's `filterBy` on matching fields.
 Use `renderSpec` from `/viewer` or the main entry for the full document defaults,
