@@ -22,6 +22,7 @@ import type { FocusPlot } from "./focus.js";
 import { dropReplaced } from "./include.js";
 import type { PlotLink } from "./link.js";
 import { type Edge, followThrough, type Through } from "./relations.js";
+import { settle } from "./settle.js";
 import { keepLinks } from "./href.js";
 import { followingMenu } from "./menu.js";
 import { queriaSearch } from "./search.js";
@@ -101,9 +102,6 @@ const readsOwn = (spec: Spec, isOrdered: (from: string) => boolean): boolean =>
 /** The rows of a query's answer */
 const rowsOf = (table: unknown): Record<string, unknown>[] => (table as { toArray(): Record<string, unknown>[] }).toArray();
 
-const frame = (): Promise<void> =>
-  new Promise((done) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => done()) : setTimeout(done, 16)));
-
 type Target = { el: HTMLElement; spec: Spec; title?: string; link?: PlotLink };
 
 /** A document's Mosaic app: one coordinator and one set of Params, drawn into its elements a group of specs at a time. */
@@ -128,7 +126,6 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   // The views are drawn at once, and their queries wait until the data are made: the data can take long (attaching
   // the datasets, an isochrone by car), and the maps and the inputs need none of it to show.
   const { renderer } = options;
-  if ("steadyLines" in renderer) renderer.steadyLines();
   const setup = new Coordinator(options.connector, { logger: null });
   let ready: Promise<void> = Promise.resolve();
   function query(req: ArrowQueryRequest, o?: ConnectorQueryOptions): Promise<ArrowIPCBytes>;
@@ -138,7 +135,8 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
     return req.type === "exec" ? options.connector.query(req, o) : options.connector.query(req, o);
   }
   const gated: Connector = { query };
-  const coordinator = new Coordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema } });
+  const ViewCoordinator = "DocCoordinator" in renderer ? renderer.DocCoordinator : Coordinator;
+  const coordinator = new ViewCoordinator(gated, { logger: null, consolidate: options.consolidate, preagg: { schema: options.schema } });
   const active = new Map<string, Param<unknown> | Selection>();
   const ctx: MapContext = { params: active, tone: options.tone, colors: options.theme?.map, locale: options.locale, cooperativeGestures: options.cooperativeGestures, mapKey: options.mapKey, preferLiteBasemap: options.preferLiteBasemap, onError: options.onError, maps: [], pending: new Set(), functions: options.functions };
   const { renderMap } = options;
@@ -330,15 +328,7 @@ export const startDoc = (data: Readonly<Record<string, Spec>>, params: Readonly<
   };
   const settled = async (): Promise<void> => {
     await drawing;
-    // Results can start more queries (a plot asks for its domain first), so wait until a round starts none.
-    for (let round = 0; round < 10; round++) {
-      const pending = [...coordinator.clients].map((c) => c.pending);
-      const work = [...(ctx.pending ?? [])];
-      await Promise.all([...pending, ...work, running]);
-      await frame();
-      await frame();
-      if ([...coordinator.clients].every((c, i) => c.pending === pending[i]) && (ctx.pending?.size ?? 0) === 0) return;
-    }
+    await settle(coordinator, ctx.pending, () => running);
   };
   return {
     coordinator,

@@ -10,9 +10,11 @@ const keep = (root: Element): void =>
     .forEach((a) => HREFS.filter((name) => a.hasAttribute(name) && !opens(a.getAttribute(name) ?? "")).forEach((name) => a.removeAttribute(name)));
 
 /** Keep only the links with those schemes, now and each time a plot is drawn again. */
-export const keepLinks = (element: Element): void => {
+export const keepLinks = (element: Element): (() => void) => {
   keep(element);
-  new MutationObserver((records) =>
+  const observer = new MutationObserver((records) =>
     records.forEach(({ target, addedNodes }) => [target, ...addedNodes].forEach((n) => n instanceof Element && keep(n))),
-  ).observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: HREFS });
+  );
+  observer.observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: HREFS });
+  return () => observer.disconnect();
 };

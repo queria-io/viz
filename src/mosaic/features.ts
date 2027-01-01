@@ -36,8 +36,8 @@ const direct = new Set([
 
 export const extensions = ["table", "kpi", "value", "menu", "search", "range", "slider"] as const;
 
-type Spec = Record<string, unknown>;
-const object = (v: unknown): v is Spec => v !== null && typeof v === "object" && !Array.isArray(v);
+type Spec = Record<string, unknown> | import("@uwdata/mosaic-spec").Spec;
+const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export type Features = {
   marks: string[];

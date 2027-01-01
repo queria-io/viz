@@ -1,5 +1,7 @@
 // Queria's look for Mosaic specs, laid over the spec before Mosaic reads it: blue marks with their values, gray for what is
 // not highlighted, light to dark blue for amounts and red to blue around 0 for signs, the page's font, and number formats by name. Offset bar labels in dark charts get a contrast check.
+import { FORMAT_KEY, isFormat, type FormatName } from "./formats.js";
+export { FORMATS, type FormatName } from "./formats.js";
 import { DIVERGING, mix } from "../mosaic-map/palette.js";
 import { TONES, type Tone } from "../render/look.js";
 import { type Theme, themeOf } from "../render/themes.js";
@@ -8,18 +10,6 @@ import { isColor } from "./signs.js";
 import { labeledMark, labelRender } from "./labels.js";
 
 type Spec = Record<string, unknown>;
-
-/**
- * Number formats a spec names in place of a function, such as "xTickFormat": "ja-compact". JSON cannot hold a
- * function, so the name stands for one.
- * - ja-compact: 1.3万, 2.5億 (Japanese short scale), numbers under 10,000 in full
- * - compact: the page's language, as 13K and 2.5B in English
- * - percent: 0.125 as 12.5%
- * - abs-ja-compact, abs-compact, abs-percent: the same without the sign, such as for the left half of a population
- *   pyramid drawn below 0
- */
-export const FORMATS = ["ja-compact", "compact", "percent", "abs-ja-compact", "abs-compact", "abs-percent"] as const;
-export type FormatName = (typeof FORMATS)[number];
 
 /** The function a format name stands for. Values that are not numbers are written as they are. */
 export const formatOf = (format: FormatName, locale?: string): ((v: unknown) => string) => {
@@ -58,11 +48,6 @@ const labelFormat = (format: unknown, normalized: boolean, locale?: string): ((v
   const write = amountOf(format === "ja-compact" || format === "abs-ja-compact" ? "ja-JP" : locale, 4);
   return typeof format === "string" && format.startsWith("abs-") ? (v) => write(typeof v === "number" ? Math.abs(v) : v) : write;
 };
-
-const isFormat = (v: unknown): v is FormatName => typeof v === "string" && (FORMATS as readonly string[]).includes(v);
-
-/** Plot attributes and mark options that take a format. */
-const FORMAT_KEY = /(TickFormat|^tickFormat|^format)$/;
 
 /** Marks drawn with lines: their color is the stroke. */
 const STROKED = new Set([
