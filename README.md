@@ -133,6 +133,43 @@ await renderDoc(el, {
 - `layout: "flow"` stacks the blocks; `layout: "grid"` places them on 12 columns by `place` (`x`, `y`, `w`, `h`, rows of 64px), or in one column, from the top row and left to right, when the element is narrower than 640px (`isNarrow(width)`), with figures and numbers on cards; `--queria-card`, `--queria-card-border` and `--queria-tab-accent` set the colors of the cards and tabs. A block's `description` is a line under its title that says what to read from it, and takes `:value[text]{...}` directives as text does. On a figure narrower than 480px, labels that would run into each other are left out, and long names on a y axis take two lines at any width. `reserve: (block) => px` leaves room under a block for a line the page adds. Text blocks show their Markdown as plain text unless `text` draws it.
 - `renderSpec(el, spec, options)` draws one spec with its own `data` and `params`. In HTML, `<queria-doc datasets="..." src="doc.json">`; in React, `<Doc doc={doc} />`.
 
+### Control a document from JavaScript
+
+Declare the inputs you want to control in the document's `params`, such as
+`{ region: { select: "single" }, year: 2020 }`. Use their names without the leading
+`$`. A point selection names the columns on the originating view.
+
+```ts
+const view = await renderDoc(element, doc, { connection })
+await view.settled()
+const stop = view.subscribe(name => console.log(name, view.snapshot().params))
+await view.select("region", { prefecture_code: "13" })
+await view.setParam("year", 2025)
+const saved = JSON.stringify(view.snapshot())
+await view.clear("region")
+await view.restore(JSON.parse(saved))
+stop()
+view.finalize()
+```
+
+For a new mount, pass the parsed snapshot to `renderDoc` with a connection. The
+snapshot is a copy of the original document with current initial values. It can
+contain SQL and inline data. Review it before sharing. Keep dataset versions,
+credentials and any recorded Arrow data separate. To restore in place, use a
+snapshot of the same document. Only its parameter values are applied.
+
+- `select` replaces the named selection. For multiple points, supply equally long
+  arrays, e.g. `{ code: ["01", "02"], year: [2020, 2025] }` selects two pairs.
+  `clear()` clears all directly declared selections and keeps scalar parameters.
+- Changes made in the charts and by the API notify subscribers at most once per
+  name per frame. Each mutation waits for the view to settle. Call the returned
+  function to unsubscribe. Finalizing the view stops notifications.
+- Snapshots support JSON documents with scalar parameters and one point clause
+  per named selection. Unsupported clauses such as ranges and spatial brushes
+  throw on snapshot. Derived selections using `include` are rebuilt. Generated
+  links, active tabs and map cameras are outside this API. Declare an explicit
+  selection for any click you want to save.
+
 ### Chart tooltips
 
 Charts and maps show the same tooltip, and follow the same rules:

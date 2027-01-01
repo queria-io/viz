@@ -1,4 +1,5 @@
 // Documents of version 3: Mosaic's data and params shared by blocks laid out in reading order or on a grid.
+import { controls, type DocControls } from "./controls.js";
 import { checkFeatures } from "./features.js";
 import type { Connector, Param, Selection } from "@uwdata/mosaic-core";
 import type { Connection } from "../client.js";
@@ -97,7 +98,7 @@ export type RenderDocOptions = {
   onError?: (error: unknown) => void;
 };
 
-export type RenderedDoc = {
+export type RenderedDoc = DocControls & {
   /** The document's Params and Selections by name */
   params: Map<string, Param<unknown> | Selection>;
   /** Resolves once every query has been answered and the plots have drawn their results */
@@ -516,12 +517,15 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
   });
   start(drawn);
   showTab(doc.tabs?.length ? doc.tabs[0].id : undefined);
+  const settled = async () => {
+    await drawing;
+    await drawn.settled();
+  };
+  const state = controls(source, drawn.params, () => drawing, settled);
   return {
+    ...state.api,
     params: drawn.params,
-    settled: async () => {
-      await drawing;
-      await drawn.settled();
-    },
+    settled,
     recorded: async () => {
       if (recorder) {
         await drawing;
@@ -545,6 +549,7 @@ export const renderDoc = async (el: HTMLElement, source: Doc, options: RenderDoc
       return tableFromIPC(bytesOf(res), { useDate: true }).toArray() as Record<string, unknown>[];
     },
     finalize: () => {
+      state.stop();
       metadata?.stop();
       drawn.finalize();
       restored?.release();
