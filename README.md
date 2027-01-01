@@ -4,6 +4,27 @@ Query and visualize [Queria](https://queria.io/) open data in the browser. SQL r
 
 This package is in 0.x. Breaking changes can happen in any release until 1.0.
 
+## Connecting without the renderer
+
+Use `@queria-io/viz/queria` for the same connection as the main entry without importing the
+chart, map or React implementations. The two entries share the same DuckDB instances.
+
+```ts
+import { connect } from "@queria-io/viz/queria"
+
+const connection = connect({ datasets: ["queria/e_stat"] })
+const sources = await connection.sources()
+```
+
+Pass `{ connection }` to the viewer to draw a document using this connection. For other
+data providers the viewer only needs an `arrow(sql, options)` method returning Arrow IPC
+bytes (see `ArrowConnection` from `/viewer`). Respect the requested schema for temporary
+tables. Without `sources()`, recordings carry no dataset versions and previously recorded
+answers with nonempty versions cannot be validated and are skipped.
+
+Neither `/viewer` nor `/runtime` imports the Queria client, FDL, or DuckDB. These subpaths
+share an npm package, so installing it still installs its dependencies.
+
 ## Embedding a viewer
 
 Import `@queria-io/viz/viewer` for charts, linked views, tables and KPIs. It accepts the same documents, connections, Mosaic connectors and recorded answers as the main renderer. It also draws inline rows without a connection.
