@@ -353,7 +353,7 @@ const noConnector = {
   },
 } as Connector;
 
-const hasMap = (s: unknown): boolean => {
+export const hasMap = (s: unknown): boolean => {
   if (!s || typeof s !== "object") return false;
   const spec = s as Spec;
   return Array.isArray(spec.map) || spec.input === "queriaMap" ||
