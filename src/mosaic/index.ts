@@ -20,3 +20,8 @@ export { inspectLabels, type LabelBox, type LabelIssue, type LabelReport } from 
 /** Encode one page as Arrow IPC without the initial column descriptions. */
 export const tablePage = async (...args: Parameters<TableModule["tablePage"]>): Promise<Uint8Array> =>
   (await import("./table.js")).tablePage(...args);
+
+/** Load the table encoder and document renderer together, without querying data or loading Plot. */
+export async function preloadTable(): Promise<void> {
+  await Promise.all([import("./table.js"), import("./render.js")]);
+}
