@@ -8,7 +8,7 @@ export const includedBy = (p: unknown): string[] =>
   typeof p === "object" && p !== null && "include" in p ? [p.include].flat().filter((n) => typeof n === "string").map((n) => n.replace(/^\$/, "")) : [];
 
 /** Take out of each Selection the clauses that the single Selections it includes no longer hold. */
-export const dropReplaced = (active: ReadonlyMap<string, Param<unknown> | Selection>, declared: Readonly<Record<string, unknown>>): void => {
+export const dropReplaced = (active: ReadonlyMap<string, Param<unknown> | Selection>, declared: Readonly<Record<string, unknown>>, signal?: AbortSignal): void => {
   Object.entries(declared).forEach(([name, p]) => {
     const outer = active.get(name);
     if (!outer || !isSelection(outer)) return;
@@ -16,11 +16,13 @@ export const dropReplaced = (active: ReadonlyMap<string, Param<unknown> | Select
       const inner = active.get(n);
       if (!inner || !isSelection(inner) || !inner.single) return;
       let held: readonly SelectionClause[] = [...inner.clauses];
-      inner.addEventListener("value", () => {
+      const follow = () => {
         const replaced = held.filter((c) => !inner.clauses.some((now) => now.source === c.source));
         held = [...inner.clauses];
         replaced.forEach((c) => outer.update({ ...c, value: null, predicate: null }));
-      });
+      };
+      inner.addEventListener("value", follow);
+      signal?.addEventListener("abort", () => inner.removeEventListener("value", follow), { once: true });
     });
   });
 };

@@ -1,4 +1,4 @@
-import type { Coordinator } from "@uwdata/mosaic-core";
+import type { Coordinator, Param, Selection } from "@uwdata/mosaic-core";
 import type { TableOptions } from "./table.js";
 import type { Spec } from "@uwdata/mosaic-spec";
 import type { Roles } from "../render/themes.js";
@@ -8,6 +8,10 @@ export type Plot = View & { plot: unknown[] };
 
 type Context = { dynamicInk?: boolean; tone?: "light" | "dark"; roles?: Roles; locale?: string };
 export type SpecExtension =
+  | { kind: "relations"; prepare: (spec: Spec) => {
+      spec: Spec;
+      connect: (params: ReadonlyMap<string, Param<unknown> | Selection>, signal: AbortSignal) => void;
+    } }
   | { kind: "width" }
   | { kind: "table"; create: (coordinator: Coordinator, options: TableOptions, locale?: string) => HTMLElement }
   | { kind: "axes"; apply: (plot: Plot, context: Context) => Plot }

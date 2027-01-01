@@ -115,8 +115,47 @@ Additional extensions can be selected individually from the same import.
 Order is immaterial. The first instance of each extension wins. These options
 only change the presentation. Use Mosaic's `filterBy` on matching fields.
 Use `renderSpec` from `/viewer` or the main entry for the full document defaults,
-recording and controls. Use `renderDoc` for relations between different column
-names, document blocks and tabs. The two renderers can coexist on one page.
+recording and controls. Use `renderDoc` for document blocks, selection chips and tabs.
+
+## Linking plots and saving state without a document
+
+The Mosaic connector in this example provides a `regions` table with one row per region and a `population` table with one row per region and year. Click a bar or call `select` to filter population by region. The relation maps `population.pref` to `regions.code`.
+
+```ts
+import { renderSpec } from "@queria-io/viz/spec"
+import { relations, selections, state } from "@queria-io/viz/interactions"
+
+const view = await renderSpec(el, {
+  params: { region: { select: "single" } },
+  vconcat: [
+    { plot: [
+      { mark: "barY", data: { from: "regions" }, x: "code", y: { avg: "price" } },
+      { select: "toggleX", as: "$region" }
+    ] },
+    { plot: [
+      { mark: "barY", data: { from: "population", filterBy: "$region" },
+        x: "year", y: { sum: "people" } }
+    ] }
+  ]
+}, {
+  connector,
+  extensions: [relations([
+    { from: "population", to: "regions", on: { pref: "code" } }
+  ])]
+})
+
+const input = selections(view)
+const session = state(view)
+const unsubscribe = input.subscribe(name => console.log(name))
+await input.select("region", { code: "13" })
+const saved = JSON.stringify(session.snapshot())
+await input.clear("region")
+await session.restore(JSON.parse(saved))
+```
+
+Use native `filterBy` alone for matching fields. To link different keys, provide all relationships in one `relations` call. If no mark sets the selection, pass its origin as the second argument, for example `relations(links, { region: "regions" })`.
+
+`selections(view)` also provides `setParam(name, value)` for scalar parameters and `clear()` for all selections. The snapshot stores declared parameters only. It supports JSON scalars and one point clause per selection, including multiple points and composite keys. Interval or multi-clause selections cannot be saved. To reopen, render the same spec and call `state(newView).restore(JSON.parse(saved))`. Call `unsubscribe()` to stop listening and `view.finalize()` when removing the view.
 
 ## Running viewer SQL locally
 

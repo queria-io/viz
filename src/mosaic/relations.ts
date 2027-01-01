@@ -138,7 +138,7 @@ export const clauseThrough = (edges: readonly Edge[], clause: SelectionClause, f
 };
 
 /** Keep the Selections that filter other data in step with the ones they come from. */
-export const followThrough = (active: ReadonlyMap<string, Param<unknown> | Selection>, edges: readonly Edge[], through: readonly Through[]): void =>
+export const followThrough = (active: ReadonlyMap<string, Param<unknown> | Selection>, edges: readonly Edge[], through: readonly Through[], signal?: AbortSignal): void =>
   through.forEach(({ name, source, from, to }) => {
     const [inner, outer] = [active.get(source), active.get(name)];
     if (!inner || !outer || !isSelection(inner) || !isSelection(outer)) return;
@@ -176,18 +176,27 @@ export const followThrough = (active: ReadonlyMap<string, Param<unknown> | Selec
     };
     inner.addEventListener("value", follow);
     // What is about to be selected, such as a bar under the pointer, is aggregated beforehand.
-    inner.addEventListener("activate", (c) => {
+    const activate = (c: unknown) => {
       const next = passed(c as unknown as SelectionClause);
       if (next) outer.activate(next);
-    });
+    };
+    inner.addEventListener("activate", activate);
+    signal?.addEventListener("abort", () => {
+      inner.removeEventListener("value", follow);
+      inner.removeEventListener("activate", activate);
+    }, { once: true });
     follow();
   });
 
 type Params = Readonly<Record<string, unknown>>;
-const objectsIn = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.flatMap(objectsIn) : isObject(v) ? [v, ...Object.values(v).flatMap(objectsIn)] : []);
+const objectsIn = (v: unknown): Record<string, unknown>[] => {
+  if (Array.isArray(v)) return v.flatMap(objectsIn);
+  if (!isObject(v)) return [];
+  return [v, ...[v.hconcat, v.vconcat, v.plot, v.map].flatMap(objectsIn)];
+};
 
 /** The data the inputs and the interactors that set a Selection read. Undefined stands for one that reads none. */
-const originsOf = (name: string, specs: readonly unknown[]): Set<string | undefined> => {
+export const originsOf = (name: string, specs: readonly unknown[]): Set<string | undefined> => {
   const sets = (v: Record<string, unknown>): boolean => v.as === `$${name}`;
   const fromOf = (v: unknown): string[] => (isObject(v) && isObject(v.data) && typeof v.data.from === "string" ? [v.data.from] : []);
   return new Set(
