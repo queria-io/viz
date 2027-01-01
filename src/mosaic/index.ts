@@ -1,5 +1,5 @@
 import type { Answers } from "./connector.js";
-export { NoAnswerError, queriaConnector, recordingConnector, replayConnector, type Answers, type Recorded, type TableConnection } from "./connector.js";
+export { NoAnswerError, arrowConnector as queriaConnector, recordingConnector, replayConnector, type Answers, type Recorded, type TableConnection } from "./connector.js";
 export { renderDoc, renderSpec } from "./with-map.js";
 export { isNarrow, ROW_HEIGHT, type Doc, type DocBlock, type Place, type RenderDocOptions, type RenderedDoc } from "./doc.js";
 export { FORMATS, formatOf, type FormatName } from "./theme.js";

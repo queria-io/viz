@@ -1,4 +1,4 @@
-import type { TableConnection } from "../client.js";
+import type { TableConnection } from "../connection.js";
 
 let id = 0;
 export const privateSchema = () => `q_replay_${++id}`;

@@ -1,7 +1,8 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import type { AsyncDuckDB } from "@duckdb/duckdb-wasm";
-import { authPatch, isSpatialMissing, loadSpatial, needsSpatial } from "./boot.js";
+import { authPatch } from "./queria/auth.js";
+import { isSpatialMissing, loadSpatial, needsSpatial } from "./duckdb-query.js";
 
 type Listener = (event: { data: unknown; stopImmediatePropagation: () => void }) => void;
 

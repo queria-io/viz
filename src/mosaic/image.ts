@@ -1,6 +1,6 @@
 // Images of a Mosaic spec in Queria's look, such as cards for social media. Plot draws SVG, so the image is the
 // plot's SVG on a solid background, with the sources under it.
-import type { Dataset } from "../client.js";
+import type { Dataset } from "../connection.js";
 import { TONES, type Tone } from "../render/look.js";
 import { themeOf } from "../render/themes.js";
 import { BACKGROUND, PADDING, sizeOf, svgPng, withFooter } from "../render/export.js";

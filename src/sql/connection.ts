@@ -1,6 +1,6 @@
 import type { ColumnTable } from "../runtime-columns.js";
 import type { ViewerSelections } from "../runtime-selection.js";
-import type { Connection, Dataset } from "../client.js";
+import type { SourceConnection, Dataset } from "../connection.js";
 import type { Tables, Rows, Types } from "./types.js";
 import { typed, schemaOf } from "./schema.js";
 import { decimalNumber, decimalType } from "./numeric.js";
@@ -12,7 +12,7 @@ export type Materialized = {
   sources?: Dataset[];
 };
 type Options = { selections?: ViewerSelections; signal?: AbortSignal; castDecimalToDouble?: boolean };
-export type SqlConnection = Pick<Connection, "arrow" | "sources"> & {
+export type SqlConnection = SourceConnection & {
   load(name: string, table: Materialized["tables"][string] | ColumnTable, schema: string): void;
   releaseSchema(schema: string): Promise<void>;
   dispose(): void;

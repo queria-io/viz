@@ -140,3 +140,29 @@ it("draws a log scale on a Japanese page", async () => {
   expect([...el.querySelectorAll('[aria-label="x-axis tick label"] text')].map((t) => t.textContent)).toContain("1,000");
   view.finalize();
 });
+
+it("runs and records an Arrow-only source without reusing stale versioned answers", async () => {
+  const el = document.createElement("div");
+  const arrow = vi.fn(async () => tableToIPC(tableFromArrays({ value: [42] }), { format: "stream" })!);
+  const doc = { blocks: [{ id: "n", type: "text" as const, markdown: ":value{from=t value=n}" }] };
+  const view = await renderDoc(el, doc, { connection: { arrow }, record: true });
+  try {
+    await view.settled();
+    expect(el.textContent).toBe("42");
+    const { versions, answers } = await view.recorded();
+    expect(versions).toEqual({});
+    expect(Object.keys(answers).length).toBeGreaterThan(0);
+    arrow.mockClear();
+    const next = await renderDoc(document.createElement("div"), doc, {
+      connection: { arrow }, recorded: { answers, versions: { t: "old" } },
+    });
+    try {
+      await next.settled();
+      expect(arrow).toHaveBeenCalled();
+    } finally {
+      next.finalize();
+    }
+  } finally {
+    view.finalize();
+  }
+});

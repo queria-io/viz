@@ -1,6 +1,6 @@
-import type { TableConnection } from "./client.js";
+import type { TableConnection } from "./connection.js";
 import { loadArrays, privateSchema, splitArrays } from "./mosaic/arrays.js";
-import { queriaConnector } from "./mosaic/connection.js";
+import { arrowConnector } from "./mosaic/connection.js";
 import { InlineCoordinator } from "./mosaic/inline.js";
 import type { Coordinator, Connector } from "@uwdata/mosaic-core";
 import { astToDOM, parseSpec, type Spec } from "@uwdata/mosaic-spec";
@@ -63,7 +63,7 @@ export async function renderSpec(el: HTMLElement, source: Spec, { extensions = [
   if (connection && preagg?.schema === "") throw Error("Expected a non-empty schema name");
   const owned = connection && preagg?.schema == null;
   const schema = owned ? privateSchema() : preagg?.schema;
-  const db = connection ? queriaConnector(connection, { schema }) : connector ?? offline;
+  const db = connection ? arrowConnector(connection, { schema }) : connector ?? offline;
   const coordinator = new InlineCoordinator(db, { logger: null, preagg: { ...preagg, schema }, consolidate });
   const release = () => {
     if (lifecycle.signal.aborted) return;

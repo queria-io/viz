@@ -1,11 +1,11 @@
 export { base64 } from "../base64.js";
 import { base64, unbase64 } from "../base64.js";
 import type { Connector } from "@uwdata/mosaic-core";
-import type { TableConnection } from "../client.js";
+import type { TableConnection } from "../connection.js";
 
 type Request = { type: string; sql: string };
 
-export { queriaConnector } from "./connection.js";
+export { arrowConnector } from "./connection.js";
 
 /** SQL Mosaic sent and its result, as Base64 of Arrow IPC bytes. Statements that return nothing are not kept. */
 export type Answers = Record<string, string>;
@@ -113,7 +113,7 @@ export class NoAnswerError extends Error {
 
 /**
  * Answer queries from a record. Statements that return nothing (CREATE TABLE and the like) do nothing, so no
- * DuckDB starts. A query that is not in the record goes to `fallback`, such as queriaConnector; without one it fails
+ * DuckDB starts. A query that is not in the record goes to `fallback`, such as arrowConnector; without one it fails
  * with a NoAnswerError.
  */
 export const replayConnector = (answers: Answers, { fallback }: { fallback?: Connector } = {}): ReplayConnector => {
