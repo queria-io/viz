@@ -1,9 +1,9 @@
 import { ViewerSelections } from "./runtime-selection.js";
-import type { Connection, Dataset } from "./client.js";
+import type { SourceConnection, Dataset } from "./connection.js";
 import { sqlConnection } from "./sql/connection.js";
 import { recordedTable } from "./runtime-table.js";
 
-export type ViewerConnection = Pick<Connection, "arrow" | "sources"> & {
+export type ViewerConnection = SourceConnection & {
   /** Accept Arrow IPC bytes or their standard Base64 representation. */
   loadTable(name: string, ipc: Uint8Array | string, options: { schema: string }): Promise<void>;
   dispose(): void;

@@ -141,6 +141,32 @@ it("draws a log scale on a Japanese page", async () => {
   view.finalize();
 });
 
+it("runs and records an Arrow-only source without reusing stale versioned answers", async () => {
+  const el = document.createElement("div");
+  const arrow = vi.fn(async () => tableToIPC(tableFromArrays({ value: [42] }), { format: "stream" })!);
+  const doc = { blocks: [{ id: "n", type: "text" as const, markdown: ":value{from=t value=n}" }] };
+  const view = await renderDoc(el, doc, { connection: { arrow }, record: true });
+  try {
+    await view.settled();
+    expect(el.textContent).toBe("42");
+    const { versions, answers } = await view.recorded();
+    expect(versions).toEqual({});
+    expect(Object.keys(answers).length).toBeGreaterThan(0);
+    arrow.mockClear();
+    const next = await renderDoc(document.createElement("div"), doc, {
+      connection: { arrow }, recorded: { answers, versions: { t: "old" } },
+    });
+    try {
+      await next.settled();
+      expect(arrow).toHaveBeenCalled();
+    } finally {
+      next.finalize();
+    }
+  } finally {
+    view.finalize();
+  }
+});
+
 it("detects nested brushes for recorded table replay without scanning data rows", () => {
   for (const select of ["interval", "intervalX", "intervalY", "intervalXY"]) {
     expect(usesBrush({ hconcat: [{ vconcat: [{ plot: [{ select }] }] }] })).toBe(true);

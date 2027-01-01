@@ -1,4 +1,4 @@
-import type { Dataset } from "../client.js";
+import type { Dataset } from "../connection.js";
 import { TONES, type Tone } from "./look.js";
 import { sourcesText } from "./attribution.js";
 import { esc } from "./escape.js";

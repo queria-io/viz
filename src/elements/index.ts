@@ -1,4 +1,5 @@
-import { connect, parseDatasets } from "../client.js";
+import { connect } from "../queria.js";
+import { parseDatasets } from "../queria/datasets.js";
 import { attributionHtml } from "../render/attribution.js";
 import { esc } from "../render/escape.js";
 import { poweredByHtml } from "../render/poweredBy.js";

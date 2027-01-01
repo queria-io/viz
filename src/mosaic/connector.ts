@@ -1,15 +1,15 @@
 export { base64 } from "../base64.js";
 import { base64, unbase64 } from "../base64.js";
 import type { Connector } from "@uwdata/mosaic-core";
-import type { Connection, TableConnection } from "../client.js";
+import type { ArrowConnection, TableConnection } from "../connection.js";
 
 type Request = { type: string; sql: string };
 
 /**
- * A Mosaic Connector that runs SQL in the connection's DuckDB. Datasets the SQL names are attached on first use.
+ * A Mosaic Connector that runs SQL through the supplied Arrow connection.
  * `schema` keeps the tables Mosaic creates (sources and pre-aggregates) in a schema of their own.
  */
-export const queriaConnector = (q: Pick<Connection, "arrow">, { schema }: { schema?: string } = {}): Connector =>
+export const arrowConnector = (q: ArrowConnection, { schema }: { schema?: string } = {}): Connector =>
   ({
     query: async ({ type, sql }: Request) => {
       const bytes = await q.arrow(sql, { schema });
@@ -123,7 +123,7 @@ export class NoAnswerError extends Error {
 
 /**
  * Answer queries from a record. Statements that return nothing (CREATE TABLE and the like) do nothing, so no
- * DuckDB starts. A query that is not in the record goes to `fallback`, such as queriaConnector; without one it fails
+ * DuckDB starts. A query that is not in the record goes to `fallback`, such as arrowConnector; without one it fails
  * with a NoAnswerError.
  */
 export const replayConnector = (answers: Answers, { fallback }: { fallback?: Connector } = {}): ReplayConnector => {

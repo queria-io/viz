@@ -1,6 +1,6 @@
-import { blockedHint } from "./mosaic-map/fetch.js";
+import { blockedHint } from "./http.js";
 
-export { blockedHint, fetchFrom } from "./mosaic-map/fetch.js";
+export { blockedHint, fetchFrom } from "./http.js";
 
 /** The hint for a DuckDB error about a file it could not load, such as an extension or a data file. */
 export const loadFailureHint = (message: string): string | null => {
