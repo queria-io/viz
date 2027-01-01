@@ -2,3 +2,4 @@
 export { renderDoc, renderSpec, type Doc, type DocBlock, type RenderDocOptions, type RenderedDoc } from "./mosaic/doc.js";
 export type { Answers, Recorded, TableConnection } from "./mosaic/connector.js";
 export type { Relation } from "./mosaic/relations.js";
+export type { DocControls, PointValues } from "./mosaic/controls.js";
