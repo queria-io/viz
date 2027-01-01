@@ -103,16 +103,16 @@ const inflate = async (hash: string): Promise<unknown> => {
 describe("shareLink", () => {
   const datasets = [{ alias: "e_stat", qualifiedName: "queria/e_stat" }];
   it("opens the SQL and its datasets on queria.io/s", async () => {
-    const url = new URL(await shareLink(sharePayload("SELECT 1 FROM e_stat.a.b", datasets)));
+    const url = new URL(await shareLink(sharePayload("SELECT 1 FROM e_stat.a.b; ", datasets)));
     expect(url.origin + url.pathname).toBe("https://queria.io/s");
     expect(await inflate(url.hash.slice(1))).toEqual({
-      version: 1,
+      version: 3,
       title: "Queria",
-      view: "report",
-      data: "latest",
-      params: [],
+      layout: "flow",
       datasets,
-      blocks: [{ id: "b1", type: "query", sql: "SELECT 1 FROM e_stat.a.b" }],
+      data: { result: { type: "table", query: "SELECT * FROM (\nSELECT 1 FROM e_stat.a.b\n)" } },
+      params: {},
+      blocks: [{ id: "b1", type: "spec", spec: { input: "table", from: "result" } }],
     });
   });
 });

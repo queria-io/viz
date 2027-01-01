@@ -133,6 +133,43 @@ await renderDoc(el, {
 - `layout: "flow"` stacks the blocks; `layout: "grid"` places them on 12 columns by `place` (`x`, `y`, `w`, `h`, rows of 64px), or in one column, from the top row and left to right, when the element is narrower than 640px (`isNarrow(width)`), with figures and numbers on cards; `--queria-card`, `--queria-card-border` and `--queria-tab-accent` set the colors of the cards and tabs. A block's `description` is a line under its title that says what to read from it, and takes `:value[text]{...}` directives as text does. On a figure narrower than 480px, labels that would run into each other are left out, and long names on a y axis take two lines at any width. `reserve: (block) => px` leaves room under a block for a line the page adds. Text blocks show their Markdown as plain text unless `text` draws it.
 - `renderSpec(el, spec, options)` draws one spec with its own `data` and `params`. In HTML, `<queria-doc datasets="..." src="doc.json">`; in React, `<Doc doc={doc} />`.
 
+### Control a document from JavaScript
+
+Declare the inputs you want to control in the document's `params`, such as
+`{ region: { select: "single" }, year: 2020 }`. Use their names without the leading
+`$`. A point selection names the columns on the originating view.
+
+```ts
+const view = await renderDoc(element, doc, { connection })
+await view.settled()
+const stop = view.subscribe(name => console.log(name, view.snapshot().params))
+await view.select("region", { prefecture_code: "13" })
+await view.setParam("year", 2025)
+const saved = JSON.stringify(view.snapshot())
+await view.clear("region")
+await view.restore(JSON.parse(saved))
+stop()
+view.finalize()
+```
+
+For a new mount, pass the parsed snapshot to `renderDoc` with a connection. The
+snapshot is a copy of the original document with current initial values. It can
+contain SQL and inline data. Review it before sharing. Keep dataset versions,
+credentials and any recorded Arrow data separate. To restore in place, use a
+snapshot of the same document. Only its parameter values are applied.
+
+- `select` replaces the named selection. For multiple points, supply equally long
+  arrays, e.g. `{ code: ["01", "02"], year: [2020, 2025] }` selects two pairs.
+  `clear()` clears all directly declared selections and keeps scalar parameters.
+- Changes made in the charts and by the API notify subscribers at most once per
+  name per frame. Each mutation waits for the view to settle. Call the returned
+  function to unsubscribe. Finalizing the view stops notifications.
+- Snapshots support JSON documents with scalar parameters and one point clause
+  per named selection. Unsupported clauses such as ranges and spatial brushes
+  throw on snapshot. Derived selections using `include` are rebuilt. Generated
+  links, active tabs and map cameras are outside this API. Declare an explicit
+  selection for any click you want to save.
+
 ### Chart tooltips
 
 Charts and maps show the same tooltip, and follow the same rules:
@@ -298,3 +335,61 @@ Where the page cannot run SQL, or cannot reach any of these hosts, `renderDoc(el
 ## License
 
 MIT
+
+## Copy a dashboard or host it in an iframe
+
+Use `@queria-io/viz/embed` for a trusted, public dashboard with inline rows or recorded tables.
+The output contains the document (including SQL) and **all rows in its tables**, even those hidden by a filter.
+Review the data, credits, redistribution rights and document content before sharing. Never include secrets.
+Only use recordings of the same document and dataset versions. The caller checks versions.
+
+Bundle the embed entry as browser ESM once, for example from this repository after `pnpm build`:
+
+```sh
+pnpm exec esbuild dist/embed.js --bundle --platform=browser --format=esm --minify --outfile=embed.js
+```
+
+Host that file at the module URL below. Allow cross-origin module requests from sites using the JavaScript.
+For a live connection, render with `record: true` and get the tables with `await view.recorded()`.
+When replaying a record, pass that original record. Omit it for inline rows.
+
+```js
+import { exportDashboard } from "@queria-io/viz/embed"
+
+const options = {
+  recorded,
+  moduleUrl: "https://charts.example/embed.js",
+  frameUrl: "https://charts.example/chart.html",
+  parentOrigin: "https://app.example",
+}
+copyButton.onclick = () => navigator.clipboard.writeText(exportDashboard(view, options).javascript)
+```
+
+The [button example](example/export.ts) also downloads HTML and copies the iframe tag.
+Clipboard access requires a secure context and user interaction. Each export calls `view.snapshot()`.
+Wait for the view to settle before enabling export.
+
+- Use the JavaScript as a module on a page with `<main id="dashboard"></main>`. It exports `view`. Call `view.finalize()` when removing it.
+- Serve the returned `html` at `frameUrl` and paste the returned `iframe` in the other site. The tag references that file. To change the initial state, replace the hosted HTML or use a new URL. Export never uploads anything.
+- The HTML runs an inline module. Configure the hosting site's script policy accordingly and allow framing by the parent site.
+- The optional exact `parentOrigin` enables control by the direct parent only. It does not restrict reading the hosted HTML. Use a trusted, dedicated origin for each site.
+
+### Control the embedded view
+
+```js
+import { connectDashboard } from "@queria-io/viz/embed"
+
+const client = await connectDashboard(document.querySelector("iframe"))
+const stop = client.subscribe(name => console.log(name))
+await client.select("region", { code: "27" })
+const saved = JSON.stringify(await client.snapshot())
+await client.clear()
+await client.restore(JSON.parse(saved))
+stop()
+client.close()
+```
+
+Connect one client per frame, reconnect after navigation and close it when done. The default timeout is 10 seconds per connection or request. Pass `{ timeout: 5000 }` for five seconds.
+The client also exposes `setParam` for scalar values. Restore applies the named parameters of the same document.
+The viewer recomputes selections with the local runtime. Its SQL limits and the snapshot limits apply.
+Maps, custom compute functions and incomplete table recordings cannot be exported.

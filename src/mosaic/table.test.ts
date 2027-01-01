@@ -381,3 +381,25 @@ it("encodes subsequent pages like the initial Arrow response without description
     expect(btoa(String.fromCharCode(...tablePage(fields, rows)))).toBe(data);
   }
 });
+
+it("draws a table with a column of a type Mosaic does not know, and writes times, intervals and lists", async () => {
+  const types: Record<string, string> = { i: "INTERVAL", t: "TIME", l: "INTEGER[]", d: "DOUBLE[]" };
+  const clients: MosaicClient[] = [];
+  queriaTable({ connect: (c) => clients.push(c) }, { from: "x", columns: Object.keys(types) });
+  const table = clients[0] as Table;
+  const query = async (q: unknown) => {
+    const name = /"(\w)" AS "column"/.exec(String(q))?.[1] ?? "";
+    return [{ column_name: "column", column_type: types[name], null: "YES" }];
+  };
+  const coordinator = { query };
+  table.coordinator = coordinator as never;
+  await table.prepare();
+  expect(table.coordinator).toBe(coordinator);
+  const [i, t, l, d] = (table as unknown as { formats: ((v: unknown) => string | HTMLElement)[] }).formats;
+  const text = (v: string | HTMLElement) => (typeof v === "string" ? v : v.textContent);
+  expect(text(i(Float64Array.of(13, 17, 3.6e12)))).toBe("13 months 17 days 01:00:00");
+  expect(text(i(Float64Array.of(0, -1, -5.4e12)))).toBe("-1 day -01:30:00");
+  expect(text(t(3723500000))).toBe("01:02:03.5");
+  expect(text(l(Int32Array.of(1, 2)))).toBe("[1,2]");
+  expect(text(d(Float64Array.of(1, 2, 3)))).toBe("[1,2,3]");
+});

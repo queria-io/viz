@@ -37,10 +37,11 @@ export const setValues = (active: ReadonlyMap<string, Param<unknown> | Selection
     const initial = clausePoints(Object.keys(value), valueRows(value), { source });
     selection.update(initial);
     if (selection.single) return;
-    const drop = (clauses: { active?: { source?: unknown } }): void => {
-      if (clauses.active?.source === source) return;
+    // The value event carries the selected value, which can be undefined on reset.
+    const drop = (): void => {
+      if (selection.active?.source === source) return;
       selection.removeEventListener("value", drop);
-      selection.update({ ...initial, value: null, predicate: null });
+      if (selection.clauses.includes(initial)) selection.update({ ...initial, value: null, predicate: null });
     };
     selection.addEventListener("value", drop);
   });

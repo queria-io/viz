@@ -16,6 +16,7 @@ export const tableAnswers = async (...args: Parameters<TableModule["tableAnswers
 export type { KpiOptions } from "./kpi.js";
 export { splitTextValues, textValues, type TextValue, type ValueOptions, type ValueSpec } from "./value.js";
 export { inspectLabels, type LabelBox, type LabelIssue, type LabelReport } from "./inspect.js";
+export type { DocControls, PointValues } from "./controls.js";
 
 /** Encode one page as Arrow IPC without the initial column descriptions. */
 export const tablePage = async (...args: Parameters<TableModule["tablePage"]>): Promise<Uint8Array> =>

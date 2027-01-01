@@ -1,6 +1,6 @@
 // Mosaic's table input with Queria's cell text and stylesheet. Rows are fetched as they scroll into view (LIMIT and
 // OFFSET) and a click on a header sorts by its column (ORDER BY): both are Mosaic's.
-import { clausePoints, type MosaicClient } from "@uwdata/mosaic-core";
+import { clausePoints, jsType, type Coordinator, type MosaicClient } from "@uwdata/mosaic-core";
 import { Table } from "@uwdata/mosaic-inputs";
 import { Query } from "@uwdata/mosaic-sql";
 import { bool, dateDay, float64, tableFromArrays, tableToIPC, timestamp, utf8, type DataType } from "@uwdata/flechette";
@@ -19,7 +19,9 @@ export const isCodeColumn = (name: string): boolean =>
   /(コード|番号|年月日?|年度|ID)$|^[年月]$/.test(name) ||
   CODE_WORDS.has(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").split(/[_\s.-]+/).pop()?.toLowerCase() ?? "");
 
-const bigintSafe = (_: string, x: unknown) => (typeof x === "bigint" ? x.toString() : x);
+// Lists of numbers come as typed arrays, which JSON would write as objects ({"0":1,"1":2}).
+const isTypedArray = (x: unknown): x is ArrayLike<unknown> => ArrayBuffer.isView(x) && !(x instanceof DataView);
+const jsonSafe = (_: string, x: unknown) => (typeof x === "bigint" ? x.toString() : isTypedArray(x) ? Array.from(x) : x);
 
 // Reuse Intl instances across cells without retaining an unbounded set of locales.
 const numbers = new Map<string, Intl.NumberFormat>();
@@ -67,7 +69,23 @@ export const cellText = (v: unknown, grouping = true, locale?: string, day = fal
         ? numberFormat(locale, grouping && (v >= 10000n || v <= -10000n), 0).format(v)
         : v instanceof Date
           ? dateText(v, day)
-          : typeof v === "object" ? JSON.stringify(v, bigintSafe) : String(v);
+          : typeof v === "object" ? JSON.stringify(v, jsonSafe) : String(v);
+
+const pad = (n: number, digits = 2): string => String(n).padStart(digits, "0");
+
+// A time of day or a length of time in microseconds, as DuckDB writes it: 01:02:03, or 01:02:03.5 with a fraction.
+const timeText = (micros: number): string => {
+  const rest = Math.abs(micros);
+  const seconds = Math.floor(rest / 1e6);
+  const fraction = pad(Math.floor(rest % 1e6), 6).replace(/0+$/, "");
+  const clock = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => pad(n)).join(":");
+  return `${micros < 0 ? "-" : ""}${clock}${fraction ? `.${fraction}` : ""}`;
+};
+
+// An INTERVAL, which comes as its months, days and nanoseconds: 13 months 17 days 01:00:00
+const unitText = (n: number, unit: string): string => (n ? `${n} ${unit}${Math.abs(n) === 1 ? "" : "s"}` : "");
+const intervalText = ([months, days, nanos]: Float64Array): string =>
+  [unitText(months, "month"), unitText(days, "day"), nanos ? timeText(nanos / 1000) : ""].filter(Boolean).join(" ") || "00:00:00";
 
 /** Whether a value is a web address that a cell shows as a link: http or https, with no spaces. */
 export const isLink = (v: unknown): v is string => typeof v === "string" && /^https?:\/\/\S+$/i.test(v);
@@ -86,8 +104,12 @@ const cellOf = (column: string, locale: string | undefined, sqlType = "", geomet
   const grouping = !isCodeColumn(column);
   const day = /^DATE$/i.test(sqlType.trim());
   const isGeometry = () => /^GEOMETRY\b/i.test(sqlType.trim()) || geometry();
+  const isTime = /^TIME$/i.test(sqlType.trim());
+  const isList = sqlType.trim().endsWith("]");
   return (v) => {
     if (isLink(v)) return link(v);
+    if (isTime && (typeof v === "number" || typeof v === "bigint")) return timeText(Number(v));
+    if (v instanceof Float64Array && !isList) return intervalText(v);
     if (v instanceof Uint8Array && isGeometry()) {
       const wkt = wkbToWkt(v);
       if (wkt) return Object.assign(document.createElement("span"), { textContent: wkt, title: wkt });
@@ -119,6 +141,31 @@ const formatOf = (own: TableOptions["format"], locale: string | undefined): Reco
 // first rows only.
 const NEXT_BATCH = 100;
 
+const isKnownType = (type: string): boolean => {
+  try {
+    return Boolean(jsType(type));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A coordinator that names a column type Mosaic does not know (INTERVAL, TIMESTAMP_S, BIT) as VARCHAR. Mosaic throws on
+ * such a type, and one column of it would leave the whole table out.
+ */
+const withKnownTypes = (coordinator: Coordinator): Coordinator =>
+  new Proxy(coordinator, {
+    get: (target, key) =>
+      key === "query"
+        ? async (...args: Parameters<Coordinator["query"]>) =>
+            Array.from((await target.query(...args)) as Iterable<{ column_name: string; column_type: string; null: string }>, (d) => ({
+              column_name: d.column_name,
+              column_type: isKnownType(d.column_type) ? d.column_type : "VARCHAR",
+              null: d.null,
+            }))
+        : Reflect.get(target, key, target),
+  });
+
 const GEOARROW_WKB = "geoarrow.wkb";
 
 // Mosaic's table queries from the offset it last scrolled to, also when a selection or a param asks for the rows
@@ -148,7 +195,12 @@ class QueriaTableInput extends Table {
   // Mosaic's formats know a column only by its name. A DATE column writes its dates without the time; a TIMESTAMP
   // column keeps the time, also at midnight.
   override async prepare(): Promise<void> {
-    await super.prepare();
+    const { coordinator } = this;
+    // Mosaic's prepare takes the coordinator as it starts, to ask for the column types.
+    if (coordinator) this.coordinator = withKnownTypes(coordinator);
+    const prepared = super.prepare();
+    this.coordinator = coordinator;
+    await prepared;
     const formats = this.formats as Format[];
     this.formats = this.schema.map((s: { column: string; sqlType?: string }, i: number) =>
       typeof this.own?.[s.column] === "function"
@@ -455,7 +507,7 @@ const arrowValue = (type: DataType, v: unknown): unknown =>
   v === null || v === undefined
     ? null
     : type.typeId === utf8().typeId
-      ? typeof v === "object" ? JSON.stringify(v, bigintSafe) : String(v)
+      ? typeof v === "object" ? JSON.stringify(v, jsonSafe) : String(v)
       : type.typeId === float64().typeId
         ? Number(v)
         : type.typeId === bool().typeId
