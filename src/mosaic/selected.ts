@@ -19,14 +19,24 @@ const within = (range: unknown[]): unknown[] => {
   return typeof lo === "number" && typeof hi === "number" && Math.floor(hi) > Math.ceil(lo) ? [Math.ceil(lo), Math.floor(hi)] : range;
 };
 
+/** Point labels indexed by selection name, column and raw value. */
+export type SelectionLabels = Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>>;
+
 /** What a clause holds, in words: the values of the rows selected, or the ends of a range */
-export const clauseText = (clause: SelectionClause): string => {
+export const clauseText = (clause: SelectionClause, labels?: SelectionLabels[string]): string => {
   const said = (clause.source as Described | undefined)?.describe?.();
   if (said) return said;
   const { value } = clause;
-  if (!Array.isArray(value)) return textOf(value);
+  const point = (v: unknown, index: number) => {
+    const field = clause.fields[index];
+    const column = field?.type === "COLUMN_REF" && "column" in field ? field.column : undefined;
+    if (!labels || typeof column !== "string" || !Object.hasOwn(labels, column) || v == null) return textOf(v);
+    const values = labels[column];
+    return Object.hasOwn(values, String(v)) ? values[String(v)] : textOf(v);
+  };
+  if (!Array.isArray(value)) return point(value, 0);
   if (clause.meta?.type === "interval") return (Array.isArray(value[0]) ? value : [value]).map((r: unknown[]) => within(r).map(textOf).join(" – ")).join(", ");
-  return value.map((row) => (Array.isArray(row) ? row.map(textOf).join(" ") : textOf(row))).join(", ");
+  return value.map((row) => (Array.isArray(row) ? row.map(point).join(" ") : point(row, 0))).join(", ");
 };
 
 /** The clauses the clicks have set, each once: a Selection holds those of the ones it includes too. */
@@ -53,7 +63,7 @@ export const followedIn = (specs: readonly unknown[], params: Readonly<Record<st
   return reach(specs.flatMap(filtersIn), new Set());
 };
 
-export const selectedLine = (el: HTMLElement, { locale }: { locale?: string } = {}) => {
+export const selectedLine = (el: HTMLElement, { locale, selectionLabels }: { locale?: string; selectionLabels?: SelectionLabels } = {}) => {
   const ja = locale?.startsWith("ja") ?? false;
   let clickable = false;
   let params: ReadonlyMap<string, Param<unknown> | Selection> = new Map();
@@ -65,7 +75,9 @@ export const selectedLine = (el: HTMLElement, { locale }: { locale?: string } = 
       textContent: ja ? "グラフの棒や地図を押すと、つながっている図もその部分だけになります" : "Click a bar or an area to see the connected figures for it",
     });
     const chips = held.map((clause) => {
-      const text = clauseText(clause);
+      const matches = selectionLabels && [...params].filter(([name, param]) =>
+        Object.hasOwn(selectionLabels, name) && isSelection(param) && param.clauses.includes(clause));
+      const text = clauseText(clause, matches?.length === 1 ? selectionLabels?.[matches[0][0]] : undefined);
       const chip = Object.assign(document.createElement("button"), { type: "button", className: "queria-selected-chip", textContent: text });
       chip.setAttribute("aria-label", ja ? `${text} の選択を外す` : `Clear ${text}`);
       chip.append(Object.assign(document.createElement("span"), { textContent: "×", ariaHidden: "true" }));

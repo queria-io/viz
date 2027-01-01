@@ -43,3 +43,23 @@ it("knows which selections filter a figure of the document", () => {
   const params = { point: { select: "single" }, both: { select: "intersect", include: ["$point"] } };
   expect([...followedIn([map, { hconcat: [{ input: "kpi", from: "p", filterBy: "$both" }] }], params)]).toEqual(["both", "point"]);
 });
+
+it("labels selected points by parameter and field without changing the selection", async () => {
+  const region = Selection.single();
+  const other = Selection.single();
+  const el = document.createElement("div");
+  const line = selectedLine(el, { selectionLabels: { region: { code: { "01": "北海道", "13": "東京都" } } } });
+  line.follow(new Map([["region", region], ["other", other]]));
+  const points = [["01", "13"], ["13", "01"], ["99", "00"]];
+  region.update(clausePoints(["code", "year"], points, { source: {} }));
+  other.update(clausePoints(["code"], [["13"]], { source: {} }));
+  await settle();
+  const [chip, second] = [...el.querySelectorAll("button")];
+  expect(chip.getAttribute("aria-label")).toBe("Clear 北海道 13, 東京都 01, 99 00");
+  expect(second.textContent).toBe("13×");
+  expect(region.clauses[0].value).toEqual(points);
+  chip.click();
+  await settle();
+  expect(region.clauses).toHaveLength(0);
+  expect(other.clauses).toHaveLength(1);
+});

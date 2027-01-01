@@ -53,6 +53,11 @@ const view = await renderDoc(element, doc, {
 
 The main entry, React component and custom element provide the loader automatically. The viewer changes which modules a browser bundle needs. The npm package still installs the same dependencies.
 
+For point selections, pass `selectionLabels` to `renderDoc` to name values on the clear buttons.
+For example, `{ selectionLabels: { region: { code: { "01": "Hokkaido" } } } }` displays
+Hokkaido for the `code` field of the `region` selection. The filter and snapshot keep
+the original string `"01"`. Ranges and descriptions supplied by the selection source keep their own text.
+
 ### Bundling a fixed set of views
 
 For a dedicated viewer, install esbuild as a development dependency. Have the browser entry import `renderDoc` or `renderSpec` from `@queria-io/viz/viewer`. At build time, supply the same document or Mosaic spec to the plugin.
