@@ -8,7 +8,7 @@ export type Plot = View & { plot: unknown[] };
 
 type Context = { dynamicInk?: boolean; tone?: "light" | "dark"; roles?: Roles; locale?: string };
 export type SpecExtension =
-  | { kind: "relations"; prepare: (spec: Spec) => {
+  | { kind: "relations"; prepare: (spec: Spec, strict?: boolean) => {
       spec: Spec;
       connect: (params: ReadonlyMap<string, Param<unknown> | Selection>, signal: AbortSignal) => void;
     } }

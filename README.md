@@ -4,6 +4,90 @@ Query and visualize [Queria](https://queria.io/) open data in the browser. SQL r
 
 This package is in 0.x. Breaking changes can happen in any release until 1.0.
 
+## A Mosaic chart from a public Queria table
+
+Use `@queria-io/viz/datasets` for public FDL v2 packages. The only new data definition
+is `{ dataset, table }`. Use Mosaic marks, aggregates and selections as usual.
+
+```ts
+import { renderSpec } from "@queria-io/viz/datasets"
+
+const view = await renderSpec(document.getElementById("chart")!, {
+  data: {
+    companies: { dataset: "queria/company_profile", table: "profile.company_indicators_by_city" }
+  },
+  height: 1100,
+  plot: [
+    { mark: "barX", data: { from: "companies" }, y: "prefecture_code", x: { sum: "company_count" } }
+  ]
+})
+await view.settled()
+console.log(view.commits) // resolved commit for each data name
+// Call view.finalize() when removing the chart.
+```
+
+[Link two tables](example/datasets.ts) with a Mosaic selection and `filterBy`.
+The example connects `pref_code` to `prefecture_code` via the same pinned register.
+The renderer follows single-column foreign keys and simple Ossie field references,
+including references to pinned Queria packages. It formats direct x/y fields using
+the register's string labels. Explicit tick formats take precedence. Unknown codes
+keep their original value. Filtering and snapshots use the codes. Use
+`selections(view)` and `state(view)` from `@queria-io/viz/interactions` as with
+`/spec`. If multiple projected columns refer to one register (for example, two levels
+of an industry classification), reference just one of them in the marks for that
+data name. Use separate data names or an explicit `relations(...)` extension
+when the key is ambiguous. Explicit relations replace inferred links.
+
+In `/datasets`, a selection can filter its own source. Across sources it must
+have a path through a shared, pinned register or a declared relation. Matching
+column names alone do not establish a relationship. For API-only selections
+on multiple tables, specify the origin with `relations(edges, { pick: "cities" })`.
+The standalone `/spec` entry retains Mosaic's normal selection behavior.
+
+### Restricting input and inspecting labels
+
+```ts
+const view = await renderSpec(element, {
+  data: {
+    prices: {
+      dataset: "queria/reinfolib",
+      table: "real_estate.land_prices",
+      where: { year: 2025, use_category: "住宅地", prefecture_code: ["13", "27"] }
+    }
+  },
+  plot: [{ mark: "barX", data: { from: "prices" }, y: "prefecture_code", x: { count: "prefecture_code" } }]
+})
+console.log(view.diagnostics.prices.rows)
+console.table(view.diagnostics.prices.labels)
+```
+
+Use strings for codes with leading zeros. `where` accepts equality or a nonempty
+list of allowed values per column. Conditions are combined with AND in the FDL
+query, before `maxRows`. Filter columns need not be projected. Scale domains
+and interactive selections do not restrict the input. The number of rows passed
+to the viewer can decrease even when FDL must still read the same Parquet files.
+
+Each projected column has a diagnostic. `no-reference` means no supported
+single-column reference was found (normal for measures). `invalid-register`
+means the target does not declare the referenced key as both its register key
+and sole primary key. `unmatched-codes` counts non-null rows without a matching
+label in `unmatched`. `resolved` means all non-null codes have names available.
+These describe the data, independent of custom tick formats. Failed reads and
+invalid dependency pins still reject the render.
+
+- Use `owner/name@version` or `owner/name@commit` to pin a release. By default the
+  latest available FDL release is resolved once per dataset name and render.
+- Direct field names and aggregate operands determine the projected columns.
+  For expressions, specify `select: ["column", ...]` on the table. Use trusted
+  specifications only. Dataset URLs, private tokens and legacy catalogs are unsupported.
+- The browser loads the projected rows before Mosaic aggregates them with
+  `viewerConnection()`. Budget for the unaggregated data. Set `{ maxRows: 50000 }`
+  as the third argument to limit rows per source (default 2,000,000). Registers
+  are limited to 10,000 rows. Excess rows cause an error, never a partial sum.
+  Named array restrictions apply, including nonempty inputs and safe integers.
+- This entry defaults to automatic margins. Supply `extensions` to choose your own
+  presentation. Use `/spec` for existing connections or inline arrays without FDL.
+
 ## Connecting without the renderer
 
 Use `@queria-io/viz/queria` for the same connection as the main entry without importing the
