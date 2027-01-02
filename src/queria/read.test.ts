@@ -17,6 +17,27 @@ describe("readRows", () => {
     expect(query).toHaveBeenCalledWith('SELECT "id", "count" FROM "main.prefectures" LIMIT 3');
   });
 
+  it("filters before the limit, without projecting the filter columns", async () => {
+    respond([{ id: "01" }]);
+    expect(await readRows(db, table, ["id"], 1, {
+      code: ["01", "02"], year: 2025, active: true, name: "O'Brien' OR TRUE --",
+    })).toEqual([{ id: "01" }]);
+    expect(query).toHaveBeenLastCalledWith(
+      `SELECT "id" FROM "main.prefectures" WHERE "code" IN ('01', '02') AND "year" = 2025 AND "active" = TRUE AND "name" = 'O''Brien'' OR TRUE --' LIMIT 2`,
+    );
+  });
+
+  it("rejects malformed predicates without issuing an unfiltered query", async () => {
+    query.mockClear();
+    for (const where of [
+      { 'id" OR TRUE --': "01" }, { id: [] }, { id: [NaN] }, { id: Infinity },
+      { id: 2 ** 53 }, { id: null }, { id: { sql: "1" } }, null, [], "x", new Map(),
+    ]) {
+      await expect(readRows(db, table, ["id"], 1, where as never)).rejects.toThrow(/where/);
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("detects overflow instead of returning a truncated aggregate", async () => {
     respond([{ id: "01" }, { id: "02" }]);
     await expect(readRows(db, table, [], 1)).rejects.toThrow("maxRows");

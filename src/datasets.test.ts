@@ -144,3 +144,84 @@ it("links the referenced level of a shared classification across fresh renders",
     plot: [{ mark: "barX", data: { from: "sales" }, x: { sum: "units" }, y: "sku", fill: "category" }],
   })).rejects.toThrow(/Multiple keys/);
 });
+
+for (const target of ["sku", "other"]) {
+  it(`keeps an unrelated ${target} axis unchanged on select and restore, even without any edges`, async () => {
+    const el = document.createElement("div");
+    const view = await renderSpec(el, {
+      data: {
+        sales: [{ sku: "01" }, { sku: "02" }],
+        stock: [{ [target]: "01" }, { [target]: "02" }],
+      },
+      params: { pick: { select: "single" } },
+      vconcat: [
+        { plot: [{ mark: "barX", data: { from: "sales" }, y: "sku", x: { count: "sku" } }, { select: "toggleY", as: "$pick" }] },
+        { plot: [{ mark: "barX", data: { from: "stock", filterBy: "$pick" }, y: target, x: { count: target } }] },
+        { plot: [{ mark: "barX", data: { from: "sales", filterBy: "$pick" }, y: "sku", x: { count: "sku" } }] },
+      ],
+    });
+    const counts = () => [...el.querySelectorAll('g[aria-label="bar"]')].map(g => g.querySelectorAll("rect").length);
+    try {
+      await view.settled();
+      expect(counts()).toEqual([2, 2, 2]);
+      await selections(view).select("pick", { sku: "01" });
+      expect(counts()).toEqual([2, 2, 1]);
+      const snapshot = state(view).snapshot();
+      await selections(view).clear();
+      expect(counts()).toEqual([2, 2, 2]);
+      await state(view).restore(snapshot);
+      expect(counts()).toEqual([2, 2, 1]);
+    } finally { view.finalize(); }
+  });
+}
+
+it("explains missing references and unmatched rows without exposing raw values", async () => {
+  connect.mockImplementation((name: string) => ({
+    ...mockPackage(name),
+    resource: () => ({ text: async () => "datasets: []" }),
+    query: (sql: string) => sql.includes("main.items")
+      ? { columns: ["code", "title"], toArray: () => names.slice(0, 1) }
+      : query(sql),
+  }));
+  const el = document.createElement("div");
+  const view = await renderSpec(el, {
+    ...spec, data: { ...spec.data, sales: { dataset: "sample/orders", table: "main.sales", where: { unused: "X" } } },
+  });
+  try {
+    await view.settled();
+    expect(query.mock.calls.flat().some(s => s.includes(`FROM "main.sales" WHERE "unused" = 'X'`))).toBe(true);
+    expect(view.diagnostics.sales.labels).toContainEqual({ column: "sku", reason: "no-reference" });
+    expect(view.diagnostics.stock.labels).toContainEqual({ column: "product", reason: "unmatched-codes", unmatched: 1 });
+    await selections(view).select("pick", { sku: "01" });
+    expect(el.querySelectorAll('[aria-label="y-axis tick label"]')[1].textContent).toBe("Tea02");
+  } finally { view.finalize(); }
+});
+
+it("rejects unknown filter columns before reading the data", async () => {
+  await expect(renderSpec(document.createElement("div"), {
+    ...spec, data: { sales: { dataset: "sample/orders", table: "main.sales", where: { typo: "01" } } },
+  })).rejects.toThrow(/Unknown filter column/);
+  expect(query).not.toHaveBeenCalled();
+});
+
+it("reports a target without a valid register and keeps its raw codes", async () => {
+  connect.mockImplementation((name: string) => {
+    const pkg = mockPackage(name);
+    return {
+      ...pkg,
+      describe: async () => {
+        const manifest = await pkg.describe();
+        for (const r of manifest.resources) Reflect.deleteProperty(r, "queria:register");
+        return manifest;
+      },
+    };
+  });
+  const el = document.createElement("div");
+  const view = await renderSpec(el, spec);
+  try {
+    await view.settled();
+    expect(view.diagnostics.sales.labels).toContainEqual({ column: "sku", reason: "invalid-register" });
+    await selections(view).select("pick", { sku: "01" });
+    expect(el.querySelectorAll('[aria-label="y-axis tick label"]')[1].textContent).toBe("0102");
+  } finally { view.finalize(); }
+});

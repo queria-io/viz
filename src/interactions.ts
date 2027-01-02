@@ -53,7 +53,9 @@ export function relations(edges: readonly Relation[], origins: Readonly<Record<s
   const graph = edgesOf(edges, Object.fromEntries([...names].map(name => [name, true])));
   return {
     kind: "relations",
-    prepare(spec) {
+    prepare(spec, strict = false) {
+      // /datasets requires a verified route even for names absent from the graph.
+      const scoped = (table: string) => names.has(table) || (strict && Object.hasOwn(spec.data ?? {}, table));
       const declared: Row = spec.params ?? {};
       const params = { ...declared };
       const through: Through[] = [];
@@ -61,7 +63,7 @@ export function relations(edges: readonly Relation[], origins: Readonly<Record<s
       const sources = new Map(Object.entries(origins));
       for (const [source, from] of Object.entries(origins)) {
         const p = declared[source];
-        if (!names.has(from) || !object(p) || !p.select || p.select === "value" || includedBy(p).length)
+        if (!scoped(from) || !object(p) || !p.select || p.select === "value" || includedBy(p).length)
           throw Error(`Invalid selection origin "${source}" on "${from}"`);
       }
       // Compile only requested filters. A combined selection may take its
@@ -94,16 +96,19 @@ export function relations(edges: readonly Relation[], origins: Readonly<Record<s
           if (origin) sources.set(source, origin);
         }
         const from = sources.get(source);
-        if (!from || !names.has(from) || from === to) return source;
+        if (from === to || (!strict && (!from || !names.has(from)))) return source;
+        // A derived selection with no path stays empty. In particular, do not
+        // forward a predicate merely because its column exists on both tables.
+        if (!from && Object.keys(spec.data ?? {}).length <= 1) return source;
         const id = name();
-        params[id] = { ...def };
-        through.push({ name: id, source, from, to, reads: [] });
+        params[id] = strict ? { select: def.select } : { ...def };
+        if (from) through.push({ name: id, source, from, to, reads: [] });
         return id;
       }
       function visit(node: unknown): unknown {
         if (!object(node)) return node;
         const out = { ...node };
-        if (typeof node.from === "string" && names.has(node.from) && typeof node.filterBy === "string" && node.filterBy.startsWith("$"))
+        if (typeof node.from === "string" && (strict || names.has(node.from)) && typeof node.filterBy === "string" && node.filterBy.startsWith("$"))
           out.filterBy = "$" + route(node.filterBy.slice(1), node.from);
         for (const key of ["vconcat", "hconcat", "plot"]) {
           if (Array.isArray(node[key])) out[key] = node[key].map(visit);
@@ -111,7 +116,7 @@ export function relations(edges: readonly Relation[], origins: Readonly<Record<s
         if ("mark" in node && object(node.data)) out.data = visit(node.data);
         return out;
       }
-      const root = names.size ? visit(spec) as Spec : spec;
+      const root = strict || names.size ? visit(spec) as Spec : spec;
       return {
         spec: { ...root, params } as Spec,
         connect(active, signal) {

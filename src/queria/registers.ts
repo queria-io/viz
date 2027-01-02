@@ -1,8 +1,13 @@
 import { connect, type Connection, type Manifest, type Resource, type Dependency } from "fdl-modern";
 import { modelKeys } from "./model.js";
-import { readRows } from "./read.js";
+import { readRows, type RowFilter } from "./read.js";
 
-export type TableRef = { dataset: string; table: string; select?: string[] };
+export type TableRef = { dataset: string; table: string; select?: string[]; where?: RowFilter };
+export type LabelDiagnostic =
+  | { column: string; reason: "no-reference" | "invalid-register" }
+  | { column: string; reason: "resolved" | "unmatched-codes"; unmatched: number };
+export type TableDiagnostics = { rows: number; labels: LabelDiagnostic[] };
+
 type Schema = {
   fields: { name: string }[];
   primaryKey?: string[];
@@ -84,6 +89,8 @@ export function loader() {
     const schema = table.schema;
     const columns = ref.select ?? schema.fields.map(f => f.name).filter(name => fields.has(name));
     if (!columns.length) throw Error(`No columns found for ${ref.table}. Supply select for expressions.`);
+    for (const field of Object.keys(ref.where ?? {}))
+      if (!schema.fields.some(f => f.name === field)) throw Error(`Unknown filter column ${ref.table}.${field}`);
     const keys: ReturnType<typeof modelKeys> = (schema.foreignKeys ?? []).flatMap(({ fields, reference }) =>
       fields.length === 1 && reference.fields.length === 1
         ? [{ column: fields[0], table: reference.resource, key: reference.fields[0] }]
@@ -111,7 +118,19 @@ export function loader() {
         readRows(parent.db, k.table, [k.key, reg.label], 10000).then(rows => dictionary(rows, k.key, reg.label)));
       registers.set(k.column, { id, names: await dictionaries.get(id)! });
     }
-    const rows = await readRows(pkg.db, ref.table, columns, maxRows);
-    return { rows, registers, commit: pkg.db.commit };
+    const rows = await readRows(pkg.db, ref.table, columns, maxRows, ref.where);
+    const labels = columns.map((column): LabelDiagnostic => {
+      const register = registers.get(column);
+      if (!register) {
+        return { column, reason: keys.some(k => k.column === column) ? "invalid-register" : "no-reference" };
+      }
+      let unmatched = 0;
+      for (const row of rows) {
+        const value = row[column];
+        if (value != null && (typeof value !== "string" || !register.names.has(value))) unmatched++;
+      }
+      return { column, reason: unmatched ? "unmatched-codes" : "resolved", unmatched };
+    });
+    return { rows, registers, labels, commit: pkg.db.commit };
   };
 }

@@ -38,6 +38,43 @@ of an industry classification), reference just one of them in the marks for that
 data name. Use separate data names or an explicit `relations(...)` extension
 when the key is ambiguous. Explicit relations replace inferred links.
 
+In `/datasets`, a selection can filter its own source. Across sources it must
+have a path through a shared, pinned register or a declared relation. Matching
+column names alone do not establish a relationship. For API-only selections
+on multiple tables, specify the origin with `relations(edges, { pick: "cities" })`.
+The standalone `/spec` entry retains Mosaic's normal selection behavior.
+
+### Restricting input and inspecting labels
+
+```ts
+const view = await renderSpec(element, {
+  data: {
+    prices: {
+      dataset: "queria/reinfolib",
+      table: "real_estate.land_prices",
+      where: { year: 2025, use_category: "住宅地", prefecture_code: ["13", "27"] }
+    }
+  },
+  plot: [{ mark: "barX", data: { from: "prices" }, y: "prefecture_code", x: { count: "prefecture_code" } }]
+})
+console.log(view.diagnostics.prices.rows)
+console.table(view.diagnostics.prices.labels)
+```
+
+Use strings for codes with leading zeros. `where` accepts equality or a nonempty
+list of allowed values per column. Conditions are combined with AND in the FDL
+query, before `maxRows`. Filter columns need not be projected. Scale domains
+and interactive selections do not restrict the input. The number of rows passed
+to the viewer can decrease even when FDL must still read the same Parquet files.
+
+Each projected column has a diagnostic. `no-reference` means no supported
+single-column reference was found (normal for measures). `invalid-register`
+means the target does not declare the referenced key as both its register key
+and sole primary key. `unmatched-codes` counts non-null rows without a matching
+label in `unmatched`. `resolved` means all non-null codes have names available.
+These describe the data, independent of custom tick formats. Failed reads and
+invalid dependency pins still reject the render.
+
 - Use `owner/name@version` or `owner/name@commit` to pin a release. By default the
   latest available FDL release is resolved once per dataset name and render.
 - Direct field names and aggregate operands determine the projected columns.

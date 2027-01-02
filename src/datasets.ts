@@ -1,10 +1,12 @@
-import { loader, type TableRef } from "./queria/registers.js";
+import { loader, type TableRef, type TableDiagnostics } from "./queria/registers.js";
 import { relations, type Relation } from "./interactions.js";
 import { viewerConnection } from "./runtime.js";
 import { renderSpec as draw, type RenderSpecOptions, type Spec } from "./spec.js";
 import { autoMargins } from "./extensions.js";
 
-export type { TableRef };
+export type { TableRef, TableDiagnostics };
+export type { LabelDiagnostic } from "./queria/registers.js";
+export type { RowFilter } from "./queria/read.js";
 type WithTables<T> = T extends unknown ? Omit<T, "data"> & {
   data: Record<string, TableRef | NonNullable<Spec["data"]>[string]>;
 } : never;
@@ -105,24 +107,31 @@ export async function renderSpec(el: HTMLElement, source: DatasetSpec, options: 
   const fields = references(source);
   const load = loader();
   const tables = new Map<string, Loaded>();
+  const diagnostics: Record<string, TableDiagnostics> = Object.create(null);
   const data: NonNullable<Spec["data"]> = Object.create(null);
   await Promise.all(Object.entries(source.data).map(async ([name, value]) => {
     if (typeof value === "object" && value && "dataset" in value) {
       const result = await load(value as TableRef, fields.get(name) ?? new Set(), maxRows);
       tables.set(name, { registers: result.registers, commit: result.commit });
+      diagnostics[name] = { rows: result.rows.length, labels: result.labels };
       data[name] = result.rows;
     } else data[name] = value;
   }));
   const spec = { ...formatAxes(source, tables, source.plotDefaults ?? {}), data } as Spec;
-  const links = extensions.some(e => e.kind === "relations") ? [] : edges(tables, new Set(Object.keys(data)), fields);
+  const plans = extensions.some(e => e.kind === "relations")
+    ? extensions
+    : [...extensions, relations(edges(tables, new Set(Object.keys(data)), fields))];
   const owned = connection ? undefined : viewerConnection();
   try {
     const view = await draw(el, spec, {
       ...rest, connection: connection ?? owned,
-      extensions: links.length ? [...extensions, relations(links)] : extensions,
+      extensions: plans.map(e => e.kind === "relations"
+        ? { kind: e.kind, prepare: s => e.prepare(s, true) }
+        : e),
     });
     view.signal.addEventListener("abort", () => owned?.dispose(), { once: true });
     return Object.assign(view, {
+      diagnostics,
       commits: Object.fromEntries([...tables].map(([name, t]) => [name, t.commit])),
     });
   } catch (error) {
