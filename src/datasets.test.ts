@@ -104,3 +104,43 @@ it("rejects a changed manifest instead of linking the wrong edition", async () =
   connect.mockImplementation((name: string) => ({ ...mockPackage(name), hash: "different" }));
   await expect(renderSpec(document.createElement("div"), spec)).rejects.toThrow(/pin mismatch/);
 });
+
+it("links the referenced level of a shared classification across fresh renders", async () => {
+  const expanded = model
+    .replace("fields: [{name: sku", "fields: [{name: category, expression: {sql: category}}, {name: sku")
+    .concat("  - {from: sales, to: items, from_columns: [category], to_columns: [code]}\n");
+  connect.mockImplementation((name: string) => ({
+    ...mockPackage(name),
+    resource: () => ({ text: async () => expanded }),
+    query: async (sql: string) => sql.includes("main.sales")
+      ? { columns: ["category", "sku", "units"], toArray: () => [
+        { category: "02", sku: "01", units: 1 }, { category: "01", sku: "02", units: 2 },
+      ] }
+      : query(sql),
+  }));
+  const source = {
+    ...spec,
+    data: { ...spec.data, sales: { dataset: "sample/orders", table: "main.sales", select: ["category", "sku", "units"] } },
+  };
+  const el = document.createElement("div");
+  const mount = () => renderSpec(el, source, { extensions: [] });
+  const first = await mount();
+  let saved: string;
+  try {
+    await first.settled();
+    await selections(first).select("pick", { sku: "01" });
+    saved = JSON.stringify(state(first).snapshot());
+  } finally { first.finalize(); }
+  const next = await mount();
+  try {
+    await next.settled();
+    await state(next).restore(JSON.parse(saved));
+    const axis = el.querySelectorAll('[aria-label="y-axis tick label"]')[1];
+    expect(axis.textContent).toBe("Tea");
+    expect(state(next).snapshot()).toEqual(JSON.parse(saved));
+  } finally { next.finalize(); }
+  await expect(renderSpec(el, {
+    data: { sales: source.data.sales },
+    plot: [{ mark: "barX", data: { from: "sales" }, x: { sum: "units" }, y: "sku", fill: "category" }],
+  })).rejects.toThrow(/Multiple keys/);
+});

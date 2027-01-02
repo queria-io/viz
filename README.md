@@ -33,7 +33,10 @@ including references to pinned Queria packages. It formats direct x/y fields usi
 the register's string labels. Explicit tick formats take precedence. Unknown codes
 keep their original value. Filtering and snapshots use the codes. Use
 `selections(view)` and `state(view)` from `@queria-io/viz/interactions` as with
-`/spec`. An explicit `relations(...)` extension replaces inferred links.
+`/spec`. If multiple projected columns refer to one register (for example, two levels
+of an industry classification), reference just one of them in the marks for that
+data name. Use separate data names or an explicit `relations(...)` extension
+when the key is ambiguous. Explicit relations replace inferred links.
 
 - Use `owner/name@version` or `owner/name@commit` to pin a release. By default the
   latest available FDL release is resolved once per dataset name and render.

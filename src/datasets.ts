@@ -43,14 +43,23 @@ function references(spec: DatasetSpec) {
 
 // A shared register is a logical parent. The selection traverses key columns
 // without joining the fact rows or replacing codes with display names.
-function edges(tables: Map<string, Loaded>, aliases: Set<string>) {
+function edges(tables: Map<string, Loaded>, aliases: Set<string>, fields: Map<string, Set<string>>) {
   const parents = new Map<string, string>();
   const links: Relation[] = [];
   for (const [from, { registers }] of tables) {
-    const used = new Set<string>();
+    const candidates = new Map<string, string[]>();
     for (const [column, { id }] of registers) {
-      if (used.has(id)) throw Error(`Multiple keys in ${from} refer to the same register. Specify relations explicitly.`);
-      used.add(id);
+      const columns = candidates.get(id) ?? [];
+      columns.push(column);
+      candidates.set(id, columns);
+    }
+    for (const [id, columns] of candidates) {
+      // An explicit projection can include other levels of a classification.
+      // Keep a sole implicit key, but never guess between multiple visible keys.
+      const keys = columns.length === 1 ? columns : columns.filter(c => fields.get(from)?.has(c));
+      if (keys.length !== 1)
+        throw Error(`Multiple keys in ${from} refer to the same register. Specify relations explicitly.`);
+      const [column] = keys;
       let to = parents.get(id);
       if (!to) {
         to = "viz_register_" + parents.size;
@@ -105,7 +114,7 @@ export async function renderSpec(el: HTMLElement, source: DatasetSpec, options: 
     } else data[name] = value;
   }));
   const spec = { ...formatAxes(source, tables, source.plotDefaults ?? {}), data } as Spec;
-  const links = extensions.some(e => e.kind === "relations") ? [] : edges(tables, new Set(Object.keys(data)));
+  const links = extensions.some(e => e.kind === "relations") ? [] : edges(tables, new Set(Object.keys(data)), fields);
   const owned = connection ? undefined : viewerConnection();
   try {
     const view = await draw(el, spec, {
