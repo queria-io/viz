@@ -35,6 +35,9 @@ importers:
       '@uwdata/vgplot':
         specifier: 0.35.1
         version: 0.35.1
+      fdl-modern:
+        specifier: npm:@queria-io/fdl@0.41.0
+        version: '@queria-io/fdl@0.41.0'
       squirreling:
         specifier: 0.17.17
         version: 0.17.17
@@ -44,6 +47,9 @@ importers:
       terra-draw-maplibre-gl-adapter:
         specifier: 1.5.0
         version: 1.5.0(maplibre-gl@5.24.1)(terra-draw@1.42.1)
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
     devDependencies:
       '@deck.gl/core':
         specifier: 9.4.2
@@ -65,7 +71,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       '@vitejs/plugin-react':
         specifier: ^4.7.0
-        version: 4.7.0(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0))
+        version: 4.7.0(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1))
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
@@ -86,10 +92,10 @@ importers:
         version: 5.9.3
       vite:
         specifier: ^6.4.6
-        version: 6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)
+        version: 6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1)
       vitest:
         specifier: ^4.1.0
-        version: 4.1.12(@types/node@20.19.43)(jsdom@31.3.0)(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0))
+        version: 4.1.12(@types/node@20.19.43)(jsdom@31.3.0)(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1))
 
 packages:
 
@@ -501,6 +507,10 @@ packages:
 
   '@queria-io/fdl@0.22.1':
     resolution: {integrity: sha512-Iyist/hpC52ZYgW5Q9AHJOGYFdfzBQDPvtC8O8DTUnfeKDp69UlX5Mj+WTYIP99415sG4nalBOl+vazMt/5vog==}
+    engines: {node: '>=20'}
+
+  '@queria-io/fdl@0.41.0':
+    resolution: {integrity: sha512-uG8GXpIkbtH2KcPg1u3s7DCiHUNA2N3rSzb2gZVyinoiok7Zxb6p0fXGvRU3axSodj2dGW16AH+s79JTHpfCHQ==}
     engines: {node: '>=20'}
 
   '@rolldown/pluginutils@1.0.0-beta.27':
@@ -1109,8 +1119,28 @@ packages:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
     engines: {node: ^22.13.0 || >=24.0.0}
 
+  hyparquet-compressors@1.1.6:
+    resolution: {integrity: sha512-gaqXrnv/8D2G+uq1RGFZnHZLZUiZEh9RwYMbcQUwJdvkY/e2xRojyABGR+In++MP5TQTze+TTinGqyDGIHIg/g==}
+
+  hyparquet-writer@0.18.13:
+    resolution: {integrity: sha512-brKCsqQuqCtbgkamO3q4foNWzQ12yLbtm8XRePBxoLRtVYXMKeSD88Qbhbv1NE9WGBsdLioseoFe5Ykwp0TatQ==}
+
   hyparquet@1.32.0:
     resolution: {integrity: sha512-SpkvdfgQjcdCJA+MTzo0WSreLLy/aLRYs3xetk1SsuFvq8vF+J/97OaRnZhf+p5Nx3J27i9FhSC0bJ5eQZG/7Q==}
+
+  hyparquet@1.35.4:
+    resolution: {integrity: sha512-Nz0S5m7oNLEczDMt53JHbKbyCNdwqo5szGbHgRSvTfN1XSlyDQyFxTbxxuxx1iyrJTqJqP6dfuhmKxUQdWiAdg==}
+
+  hysnappy@1.1.2:
+    resolution: {integrity: sha512-BmOXvB/T+bCUaiMYdr5/hbOuqoNbbtOsTbWO+YduMqgo51RJ7RtacqNnsMnhpo7JMsOr3rQNAbAfe5a8bWY7qQ==}
+
+  icebird@0.10.10:
+    resolution: {integrity: sha512-wfnO2Ebe45ApBlMBiJUhzKmk4fa/R4CizpI1Rs1OzKjgxZJvbQBAFQ/SEMhYV+13Lg40tPHLX6rGsgh9cxO8Bw==}
+    peerDependencies:
+      '@aws-sdk/credential-providers': ^3.0.0
+    peerDependenciesMeta:
+      '@aws-sdk/credential-providers':
+        optional: true
 
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
@@ -1606,6 +1636,11 @@ packages:
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
 snapshots:
 
   '@babel/code-frame@7.29.7':
@@ -2030,6 +2065,15 @@ snapshots:
       fzstd: 0.1.1
       hyparquet: 1.32.0
 
+  '@queria-io/fdl@0.41.0':
+    dependencies:
+      hyparquet: 1.35.4
+      hyparquet-compressors: 1.1.6
+      icebird: 0.10.10
+      squirreling: 0.17.17
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-providers'
+
   '@rolldown/pluginutils@1.0.0-beta.27': {}
 
   '@rollup/rollup-android-arm-eabi@4.68.2':
@@ -2221,7 +2265,7 @@ snapshots:
 
   '@uwdata/wk-geojson@0.0.1': {}
 
-  '@vitejs/plugin-react@4.7.0(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0))':
+  '@vitejs/plugin-react@4.7.0(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1))':
     dependencies:
       '@babel/core': 7.29.13
       '@babel/plugin-transform-react-jsx-self': 7.29.7(@babel/core@7.29.13)
@@ -2229,7 +2273,7 @@ snapshots:
       '@rolldown/pluginutils': 1.0.0-beta.27
       '@types/babel__core': 7.20.5
       react-refresh: 0.17.0
-      vite: 6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)
+      vite: 6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -2242,13 +2286,13 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.0
 
-  '@vitest/mocker@4.1.12(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0))':
+  '@vitest/mocker@4.1.12(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)
+      vite: 6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -2658,7 +2702,27 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
+  hyparquet-compressors@1.1.6:
+    dependencies:
+      fzstd: 0.1.1
+      hysnappy: 1.1.2
+
+  hyparquet-writer@0.18.13:
+    dependencies:
+      hyparquet: 1.35.4
+
   hyparquet@1.32.0: {}
+
+  hyparquet@1.35.4: {}
+
+  hysnappy@1.1.2: {}
+
+  icebird@0.10.10:
+    dependencies:
+      hyparquet: 1.35.4
+      hyparquet-compressors: 1.1.6
+      hyparquet-writer: 0.18.13
+      squirreling: 0.17.17
 
   iconv-lite@0.6.3:
     dependencies:
@@ -3022,7 +3086,7 @@ snapshots:
       escalade: 3.2.0
       picocolors: 1.1.1
 
-  vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0):
+  vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1):
     dependencies:
       esbuild: 0.25.12
       fdir: 6.5.0(picomatch@4.0.7)
@@ -3034,11 +3098,12 @@ snapshots:
       '@types/node': 20.19.43
       fsevents: 2.3.3
       lightningcss: 1.33.0
+      yaml: 2.9.1
 
-  vitest@4.1.12(@types/node@20.19.43)(jsdom@31.3.0)(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)):
+  vitest@4.1.12(@types/node@20.19.43)(jsdom@31.3.0)(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0))
+      '@vitest/mocker': 4.1.12(vite@6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -3055,7 +3120,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.0
-      vite: 6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)
+      vite: 6.4.6(@types/node@20.19.43)(lightningcss@1.33.0)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 20.19.43
@@ -3091,3 +3156,5 @@ snapshots:
   xmlchars@2.2.0: {}
 
   yallist@3.1.1: {}
+
+  yaml@2.9.1: {}

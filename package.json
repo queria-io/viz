@@ -20,6 +20,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./datasets": {
+      "types": "./dist/datasets.d.ts",
+      "default": "./dist/datasets.js"
+    },
     "./queria": {
       "types": "./dist/queria.d.ts",
       "default": "./dist/queria.js"
@@ -96,15 +100,17 @@
     "@uwdata/mosaic-spec": "0.35.1",
     "@uwdata/mosaic-sql": "0.35.1",
     "@uwdata/vgplot": "0.35.1",
+    "fdl-modern": "npm:@queria-io/fdl@0.41.0",
     "squirreling": "0.17.17",
     "terra-draw": "1.42.1",
-    "terra-draw-maplibre-gl-adapter": "1.5.0"
+    "terra-draw-maplibre-gl-adapter": "1.5.0",
+    "yaml": "^2.9.1"
   },
   "peerDependencies": {
-    "esbuild": ">=0.25.12",
     "@deck.gl/core": ">=9",
     "@deck.gl/layers": ">=9",
     "@deck.gl/mapbox": ">=9",
+    "esbuild": ">=0.25.12",
     "maplibre-gl": ">=4",
     "react": ">=18"
   },

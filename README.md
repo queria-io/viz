@@ -4,6 +4,50 @@ Query and visualize [Queria](https://queria.io/) open data in the browser. SQL r
 
 This package is in 0.x. Breaking changes can happen in any release until 1.0.
 
+## A Mosaic chart from a public Queria table
+
+Use `@queria-io/viz/datasets` for public FDL v2 packages. The only new data definition
+is `{ dataset, table }`. Use Mosaic marks, aggregates and selections as usual.
+
+```ts
+import { renderSpec } from "@queria-io/viz/datasets"
+
+const view = await renderSpec(document.getElementById("chart")!, {
+  data: {
+    companies: { dataset: "queria/company_profile", table: "profile.company_indicators_by_city" }
+  },
+  height: 1100,
+  plot: [
+    { mark: "barX", data: { from: "companies" }, y: "prefecture_code", x: { sum: "company_count" } }
+  ]
+})
+await view.settled()
+console.log(view.commits) // resolved commit for each data name
+// Call view.finalize() when removing the chart.
+```
+
+[Link two tables](example/datasets.ts) with a Mosaic selection and `filterBy`.
+The example connects `pref_code` to `prefecture_code` via the same pinned register.
+The renderer follows single-column foreign keys and simple Ossie field references,
+including references to pinned Queria packages. It formats direct x/y fields using
+the register's string labels. Explicit tick formats take precedence. Unknown codes
+keep their original value. Filtering and snapshots use the codes. Use
+`selections(view)` and `state(view)` from `@queria-io/viz/interactions` as with
+`/spec`. An explicit `relations(...)` extension replaces inferred links.
+
+- Use `owner/name@version` or `owner/name@commit` to pin a release. By default the
+  latest available FDL release is resolved once per dataset name and render.
+- Direct field names and aggregate operands determine the projected columns.
+  For expressions, specify `select: ["column", ...]` on the table. Use trusted
+  specifications only. Dataset URLs, private tokens and legacy catalogs are unsupported.
+- The browser loads the projected rows before Mosaic aggregates them with
+  `viewerConnection()`. Budget for the unaggregated data. Set `{ maxRows: 50000 }`
+  as the third argument to limit rows per source (default 2,000,000). Registers
+  are limited to 10,000 rows. Excess rows cause an error, never a partial sum.
+  Named array restrictions apply, including nonempty inputs and safe integers.
+- This entry defaults to automatic margins. Supply `extensions` to choose your own
+  presentation. Use `/spec` for existing connections or inline arrays without FDL.
+
 ## Connecting without the renderer
 
 Use `@queria-io/viz/queria` for the same connection as the main entry without importing the
